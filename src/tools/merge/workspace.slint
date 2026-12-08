@@ -1,0 +1,261 @@
+import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
+
+export struct MergeRow {
+    name: string,
+    path: string,
+    pages: string,
+}
+
+export global MergeState {
+    in property <[MergeRow]> files;
+    in property <string> output-path;
+    in property <bool> running;
+    in property <bool> saved;
+    in property <string> warning;
+    in property <string> error;
+    callback add-files();
+    callback move-file(int, int);
+    callback remove-file(int);
+    callback edit-pages(int, string);
+    callback choose-output();
+    callback submit();
+}
+
+component Action inherits FocusScope {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> quiet;
+    callback invoked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.invoked(); } }
+    key-pressed(event) => {
+        if root.enabled && (event.text == Key.Return || event.text == " ") {
+            root.invoked();
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        border-radius: 7px;
+        border-width: root.has-focus ? 2px : 1px;
+        border-color: root.has-focus ? #09635f : root.quiet ? transparent :
+            root.primary ? self.background : #b6c8c2;
+        background: !root.enabled ? (root.primary ? #dde4df : transparent) :
+            root.primary ? (hit.pressed ? #084d49 : hit.has-hover ? #0d5e59 : #126d68) :
+            hit.pressed ? #d2e4dd : hit.has-hover ? #e3efe9 : root.quiet ? transparent : #ffffff;
+        Text {
+            text: root.label;
+            color: !root.enabled ? #788782 : root.primary ? #ffffff : #215951;
+            font-size: root.quiet ? 12px : 14px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.focus(); root.invoked(); }
+    }
+}
+
+component Panel inherits Rectangle {
+    background: #fefefc;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: #d7ded6;
+}
+
+component FileRow inherits Rectangle {
+    in property <MergeRow> file;
+    in property <int> index;
+    private property <string> stored-pages: root.file.pages;
+    height: 62px;
+    background: mod(index, 2) == 0 ? #fefefc : #f7f9f6;
+    // A delegate can be reused for another file after a move or a scroll.
+    changed stored-pages => { if range-field.text != root.stored-pages { range-field.text = root.stored-pages; } }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            width: 27px;
+            text: root.index + 1;
+            color: #456d66;
+            font-size: 14px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            min-width: 0px;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+            Text { text: root.file.name; overflow: elide; color: #192e31; font-size: 14px; font-weight: 600; }
+            Text { text: root.file.path; overflow: elide; color: #596d67; font-size: 11px; }
+        }
+        range-field := LineEdit {
+            width: root.width > 680px ? 124px : 86px;
+            height: 32px;
+            text: root.stored-pages;
+            placeholder-text: "全部页";
+            accessible-label: root.file.name + " 的页码范围";
+            font-size: 13px;
+            enabled: !MergeState.running;
+            edited(value) => { MergeState.edit-pages(root.index, value); }
+        }
+        Action {
+            width: 36px; height: 32px; quiet: true; label: "上移";
+            enabled: !MergeState.running && root.index > 0;
+            invoked => { MergeState.move-file(root.index, root.index - 1); }
+        }
+        Action {
+            width: 36px; height: 32px; quiet: true; label: "下移";
+            enabled: !MergeState.running && root.index + 1 < MergeState.files.length;
+            invoked => { MergeState.move-file(root.index, root.index + 1); }
+        }
+        Action {
+            width: 36px; height: 32px; quiet: true; label: "移除";
+            enabled: !MergeState.running;
+            invoked => { MergeState.remove-file(root.index); }
+        }
+    }
+}
+
+component PaperStack inherits Rectangle {
+    width: 56px; height: 44px;
+    Rectangle { x: 15px; y: 1px; width: 28px; height: 32px; border-radius: 3px; background: #d4e2d9; }
+    Rectangle { x: 10px; y: 5px; width: 28px; height: 32px; border-radius: 3px; background: #e6eee7; border-width: 1px; border-color: #afc5b9; }
+    Rectangle {
+        x: 5px; y: 9px; width: 28px; height: 32px; border-radius: 3px;
+        background: #fefefb; border-width: 1px; border-color: #69968b;
+        Rectangle { x: 6px; y: 9px; width: 15px; height: 2px; background: #34786d; }
+        Rectangle { x: 6px; y: 14px; width: 11px; height: 2px; background: #a5c3b8; }
+        Rectangle { x: 6px; y: 19px; width: 13px; height: 2px; background: #a5c3b8; }
+    }
+}
+
+export component MergeWorkspace inherits Rectangle {
+    in property <string> title: "合并 PDF";
+    private property <bool> has-warning: MergeState.warning != "";
+    private property <bool> has-error: MergeState.error != "";
+    private property <bool> ready: MergeState.files.length > 0 && MergeState.output-path != "";
+    private property <length> gutter: root.width < 730px ? 18px : 30px;
+    background: #f7f6f2;
+    VerticalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        padding-top: root.height < 610px ? 14px : 26px;
+        padding-bottom: root.height < 610px ? 14px : 22px;
+        spacing: root.height < 610px ? 10px : 15px;
+        VerticalLayout {
+            spacing: 3px;
+            horizontal-stretch: 1;
+            vertical-stretch: 0;
+            Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
+            Text { text: "把多个文档按顺序合成一份 PDF。"; color: #52655f; font-size: 14px; }
+        }
+        Panel {
+            vertical-stretch: 1;
+            min-height: 160px;
+            VerticalLayout {
+                padding: 15px;
+                spacing: 8px;
+                HorizontalLayout {
+                    height: 36px;
+                    spacing: 10px;
+                    Text { text: "01"; color: #26746a; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: "文件顺序"; color: #192e31; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: "共 \{MergeState.files.length} 份"; color: #5a7068; font-size: 12px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Action {
+                        width: 100px; label: "添加文件";
+                        enabled: !MergeState.running;
+                        invoked => { MergeState.add-files(); }
+                    }
+                }
+                Text { text: "页码留空表示全部页，也可以输入 2,5,8-12。"; color: #5a6c65; font-size: 12px; }
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 72px;
+                    background: MergeState.files.length == 0 ? #f2f5ef : #fefefc;
+                    border-radius: 7px;
+                    clip: true;
+                    if MergeState.files.length == 0 : HorizontalLayout {
+                        alignment: center;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 56px;
+                            PaperStack { y: (parent.height - self.height) / 2; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px;
+                            Text { text: "尚未添加文件"; font-size: 15px; font-weight: 600; color: #39534a; }
+                            Text { text: "点击“添加文件”，可一次选择多份 PDF。"; font-size: 12px; color: #596c62; }
+                        }
+                    }
+                    if MergeState.files.length > 0 : ListView {
+                        for entry[i] in MergeState.files : FileRow { width: parent.width; file: entry; index: i; }
+                    }
+                }
+            }
+        }
+        Panel {
+            height: 92px;
+            VerticalLayout {
+                padding: 14px; spacing: 6px;
+                HorizontalLayout {
+                    height: 23px; spacing: 10px;
+                    Text { text: "02"; color: #26746a; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: "保存位置"; color: #192e31; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    height: 34px; spacing: 9px;
+                    LineEdit {
+                        min-width: 0px; horizontal-stretch: 1;
+                        read-only: true; font-size: 13px;
+                        placeholder-text: "尚未选择输出文件";
+                        accessible-label: "输出文件路径";
+                        text: MergeState.output-path;
+                    }
+                    Action {
+                        width: 100px; label: "选择位置"; enabled: !MergeState.running;
+                        invoked => { MergeState.choose-output(); }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 42px; spacing: 10px;
+            Rectangle {
+                width: 5px; height: 20px; border-radius: 2px;
+                background: root.has-error ? #a64235 : root.has-warning ? #a56a1d : MergeState.saved || MergeState.running ? #126d68 : #b4c2b8;
+            }
+            Text {
+                min-width: 0px; horizontal-stretch: 1;
+                font-size: 14px; font-weight: 600; overflow: elide; vertical-alignment: center;
+                color: root.has-error ? #92392d : root.has-warning ? #865317 : #365c50;
+                text: MergeState.running ? "正在合并，请稍候…" : root.has-error ? "合并失败" :
+                    root.has-warning ? "已保存，文件有警告" : MergeState.saved ? "已保存合并后的 PDF" :
+                    MergeState.files.length == 0 ? "先添加要合并的文件" : !root.ready ? "请选择保存位置" : "文件已就绪";
+            }
+            Action {
+                width: 128px; primary: true; label: MergeState.running ? "正在合并…" : "开始合并";
+                enabled: root.ready && !MergeState.running;
+                invoked => { MergeState.submit(); }
+            }
+        }
+        if root.has-warning || root.has-error : TextEdit {
+            height: root.height < 610px ? 68px : 88px;
+            read-only: true;
+            accessible-label: root.has-error ? "失败原因" : "警告详情";
+            text: root.has-error ? MergeState.error : MergeState.warning;
+            font-size: 13px;
+            wrap: char-wrap;
+        }
+    }
+}

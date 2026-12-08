@@ -1,0 +1,107 @@
+import { AboutSlint, Button } from "std-widgets.slint";
+import { MergeWorkspace } from "../src/tools/merge/workspace.slint";
+export { MergeState, MergeRow } from "../src/tools/merge/workspace.slint";
+import { SplitWorkspace } from "../src/tools/split/workspace.slint";
+import { ExtractWorkspace } from "../src/tools/extract/workspace.slint";
+import { ReorderWorkspace } from "../src/tools/reorder/workspace.slint";
+import { ImposeWorkspace } from "../src/tools/impose/workspace.slint";
+import { BlankWorkspace } from "../src/tools/blank/workspace.slint";
+import { ImagesPdfWorkspace } from "../src/tools/images_pdf/workspace.slint";
+import { ExportImagesWorkspace } from "../src/tools/export_images/workspace.slint";
+export { SplitState } from "../src/tools/split/workspace.slint";
+export { ExtractState } from "../src/tools/extract/workspace.slint";
+export { ReorderState } from "../src/tools/reorder/workspace.slint";
+export { ImposeState } from "../src/tools/impose/workspace.slint";
+export { BlankState } from "../src/tools/blank/workspace.slint";
+export { ImagesPdfState, ImagesPdfRow } from "../src/tools/images_pdf/workspace.slint";
+export { ExportImagesState } from "../src/tools/export_images/workspace.slint";
+
+export global Glyphs {
+    out property <image> merge: @image-url("icons/merge.svg");
+    out property <image> split: @image-url("icons/split.svg");
+    out property <image> extract: @image-url("icons/extract.svg");
+    out property <image> reorder: @image-url("icons/reorder.svg");
+    out property <image> impose: @image-url("icons/impose.svg");
+    out property <image> blank: @image-url("icons/blank.svg");
+    out property <image> images-pdf: @image-url("icons/images_pdf.svg");
+    out property <image> export-images: @image-url("icons/export_images.svg");
+}
+export struct ToolCard { key: string, title: string, icon: image }
+
+component ToolTile inherits Rectangle {
+    in property <ToolCard> card;
+    in property <bool> selected;
+    callback activate();
+    height: 50px;
+    border-radius: 10px;
+    background: selected ? #d8ebe4 : input.has-hover ? #e6ece7 : transparent;
+    accessible-role: button;
+    accessible-label: card.title;
+    accessible-action-default => { root.activate(); }
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 12px; spacing: 10px;
+        Image { source: root.card.icon; width: 22px; image-fit: contain; }
+        Text { text: root.card.title; color: #183f3b; font-weight: 600; font-size: 15px; vertical-alignment: center; }
+    }
+    input := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+}
+
+export component AppWindow inherits Window {
+    private property <string> product-name: "oh my PDF toolkit";
+    title: root.product-name;
+    min-width: 850px; min-height: 650px;
+    preferred-width: 1024px; preferred-height: 720px;
+    background: #f7f6f2;
+    in property <[ToolCard]> tools;
+    in-out property <ToolCard> active-tool;
+    private property <bool> showing-about: false;
+
+    MenuBar {
+        Menu { title: "帮助"; MenuItem { title: "关于 " + root.product-name; activated => { root.showing-about = true; } } }
+    }
+    HorizontalLayout {
+        Rectangle {
+            width: 184px; background: #edf1eb;
+            VerticalLayout {
+                padding-left: 12px; padding-right: 12px; padding-top: 20px; padding-bottom: 12px; spacing: 5px;
+                Text { text: root.product-name; height: 26px; color: #126d68; font-size: 17px; font-weight: 700; }
+                Text { text: "文档工作台"; height: 38px; color: #192e31; font-size: 23px; font-weight: 700; }
+                Rectangle { height: 20px; }
+                Text { text: "工作区"; height: 24px; color: #546860; font-size: 13px; }
+                for card in root.tools: ToolTile {
+                    card: card;
+                    selected: root.active-tool.key == card.key;
+                    activate => { root.active-tool = card; root.showing-about = false; }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Rectangle { height: 1px; background: #c9d4cb; }
+                Text { text: "本地文件处理"; height: 28px; color: #53665e; font-size: 12px; }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            if root.active-tool.key == "merge": MergeWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "split": SplitWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "extract": ExtractWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "reorder": ReorderWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "impose": ImposeWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "blank": BlankWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "images_pdf": ImagesPdfWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "export_images": ExportImagesWorkspace { title: root.active-tool.title; }
+        }
+    }
+    if root.showing-about: Rectangle {
+        background: #17322d60;
+        TouchArea { clicked => { root.showing-about = false; } }
+        Rectangle {
+            width: 356px; height: 246px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            border-radius: 16px; background: #ffffff;
+            VerticalLayout {
+                padding: 20px; spacing: 10px;
+                Text { text: "关于 " + root.product-name; color: #192e31; font-size: 20px; font-weight: 700; }
+                AboutSlint { }
+                Button { text: "关闭"; clicked => { root.showing-about = false; } }
+            }
+        }
+    }
+}

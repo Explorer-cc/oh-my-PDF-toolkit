@@ -1,0 +1,69 @@
+import { Button, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+
+export global ExportImagesState {
+    in property <string> source;
+    in property <string> directory;
+    in-out property <int> resolution: 1;
+    in-out property <string> message;
+    in property <bool> failed;
+    in property <bool> running;
+    callback choose-source();
+    callback choose-directory();
+    callback submit();
+}
+
+export component ExportImagesWorkspace inherits Rectangle {
+    in property <string> title;
+    background: #f7f6f2;
+    VerticalLayout {
+        padding: 24px; spacing: 12px;
+        Text { text: root.title; color: #192e31; font-size: 27px; font-weight: 700; }
+        Text { text: "每页保存一张 PNG，包含页面上可见的文字、图片和矢量图形。"; color: #546860; font-size: 14px; wrap: word-wrap; }
+        Rectangle {
+            height: 84px; border-radius: 12px; background: #e6efe8;
+            HorizontalLayout {
+                padding: 15px; spacing: 10px;
+                VerticalLayout {
+                    alignment: center; spacing: 4px; horizontal-stretch: 1;
+                    Text { text: "输出分辨率"; color: #126d68; font-size: 17px; font-weight: 700; }
+                    Text { text: "分辨率越高，文字越清晰，图片也越大。"; color: #48655a; font-size: 13px; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    ComboBox {
+                        width: 126px; model: ["96 DPI", "150 DPI", "300 DPI"]; accessible-label: "输出分辨率";
+                        current-index <=> ExportImagesState.resolution;
+                        enabled: !ExportImagesState.running;
+                        selected(_) => { ExportImagesState.message = ""; }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 170px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
+            VerticalLayout {
+                padding: 15px; spacing: 6px;
+                Text { text: "源 PDF"; font-weight: 600; color: #203d38; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: ExportImagesState.source; placeholder-text: "尚未选择文件"; accessible-label: "源 PDF 路径"; }
+                    Button { text: "选择文件"; enabled: !ExportImagesState.running; clicked => { ExportImagesState.choose-source(); } }
+                }
+                Text { text: "图片保存目录"; font-weight: 600; color: #203d38; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: ExportImagesState.directory; placeholder-text: "尚未选择目录"; accessible-label: "图片保存目录"; }
+                    Button { text: "选择目录"; enabled: !ExportImagesState.running; clicked => { ExportImagesState.choose-directory(); } }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 38px; spacing: 12px;
+            Text { min-width: 0px; horizontal-stretch: 1; text: ExportImagesState.running ? "正在逐页生成图片…" : "每次新建一个子目录，图片按原始页码命名。"; wrap: word-wrap; vertical-alignment: center; font-size: 13px; color: #50645c; }
+            Button { text: "导出全部页面"; primary: true; enabled: !ExportImagesState.running && ExportImagesState.source != "" && ExportImagesState.directory != ""; clicked => { ExportImagesState.submit(); } }
+        }
+        if ExportImagesState.message != "": Text { text: ExportImagesState.failed ? "导出失败" : "导出完成"; color: ExportImagesState.failed ? #92392d : #126d68; font-weight: 600; }
+        if ExportImagesState.message != "": TextEdit { height: 84px; text: ExportImagesState.message; wrap: char-wrap; read-only: true; accessible-label: "导出详情"; }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

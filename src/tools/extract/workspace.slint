@@ -1,0 +1,39 @@
+import { PageWorkspace } from "../page_tools/workspace.slint";
+
+export global ExtractState {
+    in property <string> source;
+    in property <string> output;
+    in property <string> count-label;
+    in-out property <string> selector;
+    in property <bool> running;
+    in-out property <string> message;
+    in-out property <bool> failed;
+    callback pick-source();
+    callback pick-output();
+    callback submit();
+}
+
+export component ExtractWorkspace inherits PageWorkspace {
+    title: "提取页面";
+    subtitle: "将选中的页面按输入顺序另存为一份 PDF。";
+    instruction: "用逗号隔开页码或范围。可以重复选页，例如 5,2,5 会保留两次第 5 页。";
+    example: "例如：5,2,5,8-12";
+    action-label: "提取并保存";
+    folder-output: false;
+    source: ExtractState.source;
+    output: ExtractState.output;
+    count-label: ExtractState.count-label;
+    selector <=> ExtractState.selector;
+    running: ExtractState.running;
+    failed: ExtractState.failed;
+    message: ExtractState.message;
+    pick-source => { ExtractState.pick-source(); }
+    pick-output => { ExtractState.pick-output(); }
+    submit => { ExtractState.submit(); }
+    edit-selector => {
+        if ExtractState.count-label != "" {
+            ExtractState.message = "";
+            ExtractState.failed = false;
+        }
+    }
+}

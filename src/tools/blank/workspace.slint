@@ -1,0 +1,60 @@
+import { Button, LineEdit, TextEdit } from "std-widgets.slint";
+
+export global BlankState {
+    in property <string> source;
+    in property <string> destination;
+    in property <string> message;
+    in property <bool> failed;
+    in property <bool> running;
+    callback choose-source();
+    callback choose-destination();
+    callback submit();
+}
+
+export component BlankWorkspace inherits Rectangle {
+    in property <string> title;
+    background: #f7f6f2;
+    VerticalLayout {
+        padding: 24px; spacing: 12px;
+        Text { text: root.title; color: #192e31; font-size: 27px; font-weight: 700; }
+        Text { text: "逐页检测白色面积，按原顺序另存保留页。"; color: #546860; font-size: 14px; }
+        Rectangle {
+            height: 92px; border-radius: 12px; background: #e6efe8;
+            HorizontalLayout {
+                padding: 15px; spacing: 16px;
+                Text { text: "99%"; color: #126d68; font-size: 34px; font-weight: 700; vertical-alignment: center; }
+                VerticalLayout {
+                    alignment: center; spacing: 4px;
+                    Text { text: "白色面积达到此比例时移除"; color: #204c45; font-weight: 600; }
+                    Text { text: "RGB 三个通道均不低于 250 才算白色。只有页码、淡笔迹或少量文字的页面也可能被移除。"; wrap: word-wrap; color: #48655a; font-size: 13px; }
+                }
+            }
+        }
+        Rectangle {
+            height: 170px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
+            VerticalLayout {
+                padding: 15px; spacing: 6px;
+                Text { text: "源 PDF"; font-weight: 600; color: #203d38; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: BlankState.source; placeholder-text: "尚未选择文件"; accessible-label: "源 PDF 路径"; }
+                    Button { text: "选择文件"; enabled: !BlankState.running; clicked => { BlankState.choose-source(); } }
+                }
+                Text { text: "另存为"; font-weight: 600; color: #203d38; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: BlankState.destination; placeholder-text: "选择新的 PDF 文件名"; accessible-label: "另存为 PDF 路径"; }
+                    Button { text: "选择位置"; enabled: !BlankState.running; clicked => { BlankState.choose-destination(); } }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 38px; spacing: 12px;
+            Text { min-width: 0px; horizontal-stretch: 1; text: BlankState.running ? "正在逐页检测…" : "不覆盖已有文件；全部为空白页时不另存。"; wrap: word-wrap; vertical-alignment: center; font-size: 13px; color: #50645c; }
+            Button { text: "检测并另存"; primary: true; enabled: !BlankState.running && BlankState.source != "" && BlankState.destination != ""; clicked => { BlankState.submit(); } }
+        }
+        if BlankState.message != "": Text { text: BlankState.failed ? "检测失败" : "检测结果"; color: BlankState.failed ? #92392d : #126d68; font-weight: 600; }
+        if BlankState.message != "": TextEdit { height: 84px; text: BlankState.message; read-only: true; wrap: char-wrap; accessible-label: "检测详情"; }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

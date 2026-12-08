@@ -1,0 +1,39 @@
+import { PageWorkspace } from "../page_tools/workspace.slint";
+
+export global ReorderState {
+    in property <string> source;
+    in property <string> output;
+    in property <string> count-label;
+    in-out property <string> selector;
+    in property <bool> running;
+    in-out property <string> message;
+    in-out property <bool> failed;
+    callback pick-source();
+    callback pick-output();
+    callback submit();
+}
+
+export component ReorderWorkspace inherits PageWorkspace {
+    title: "重排页面";
+    subtitle: "按新的页序另存整份文档。";
+    instruction: "按新顺序列出全部页码，每页恰好一次。连续的页码可以写成范围。";
+    example: "例如：3,1-2,4";
+    action-label: "重排并保存";
+    folder-output: false;
+    source: ReorderState.source;
+    output: ReorderState.output;
+    count-label: ReorderState.count-label;
+    selector <=> ReorderState.selector;
+    running: ReorderState.running;
+    failed: ReorderState.failed;
+    message: ReorderState.message;
+    pick-source => { ReorderState.pick-source(); }
+    pick-output => { ReorderState.pick-output(); }
+    submit => { ReorderState.submit(); }
+    edit-selector => {
+        if ReorderState.count-label != "" {
+            ReorderState.message = "";
+            ReorderState.failed = false;
+        }
+    }
+}

@@ -1,0 +1,46 @@
+mod merge;
+mod split;
+mod extract;
+mod reorder;
+mod page_tools;
+mod impose;
+mod blank;
+mod images_pdf;
+mod export_images;
+
+use crate::{AppWindow, Glyphs, ToolCard};
+use slint::{ComponentHandle, Image, ModelRc, VecModel};
+use std::rc::Rc;
+
+struct Tool {
+    key: &'static str,
+    title: &'static str,
+    icon: fn(&Glyphs<'_>) -> Image,
+    bind: fn(&AppWindow),
+}
+
+const TOOLS: &[Tool] = &[
+    Tool { key: "merge", title: "合并 PDF", icon: |g| g.get_merge(), bind: merge::bind },
+    Tool { key: "split", title: "拆分 PDF", icon: |g| g.get_split(), bind: split::bind },
+    Tool { key: "extract", title: "提取页面", icon: |g| g.get_extract(), bind: extract::bind },
+    Tool { key: "reorder", title: "重排页面", icon: |g| g.get_reorder(), bind: reorder::bind },
+    Tool { key: "impose", title: "多页拼版", icon: |g| g.get_impose(), bind: impose::bind },
+    Tool { key: "blank", title: "删除空白页", icon: |g| g.get_blank(), bind: blank::bind },
+    Tool { key: "images_pdf", title: "图片合并为 PDF", icon: |g| g.get_images_pdf(), bind: images_pdf::bind },
+    Tool { key: "export_images", title: "PDF 转图片", icon: |g| g.get_export_images(), bind: export_images::bind },
+];
+
+pub(crate) fn install(window: &AppWindow) {
+    let mut cards = Vec::with_capacity(TOOLS.len());
+    let glyphs = window.global::<Glyphs>();
+    for tool in TOOLS {
+        cards.push(ToolCard {
+            key: tool.key.into(),
+            title: tool.title.into(),
+            icon: (tool.icon)(&glyphs),
+        });
+        (tool.bind)(window);
+    }
+    window.set_active_tool(cards[0].clone());
+    window.set_tools(ModelRc::from(Rc::new(VecModel::from(cards))));
+}

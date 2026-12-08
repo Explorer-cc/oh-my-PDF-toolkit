@@ -1,0 +1,25 @@
+[package]
+name = "oh-my-pdf-toolkit"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+rfd = "0.15"
+same-file = "1"
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2"] }
+tempfile = "3"
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"

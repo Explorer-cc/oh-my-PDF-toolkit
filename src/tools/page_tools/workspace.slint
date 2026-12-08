@@ -1,0 +1,130 @@
+import { LineEdit, TextEdit } from "std-widgets.slint";
+
+component Action inherits FocusScope {
+    in property <string> label;
+    in property <bool> primary;
+    callback invoked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.invoked(); } }
+    key-pressed(event) => {
+        if root.enabled && (event.text == Key.Return || event.text == " ") {
+            root.invoked(); return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        border-radius: 7px;
+        border-width: root.has-focus ? 2px : 1px;
+        border-color: root.has-focus ? #09635f : #b7cbc3;
+        background: !root.enabled ? #e3e8e3 : root.primary ? (hit.has-hover ? #095b55 : #126d68) : hit.has-hover ? #e4f0e9 : #fdfefb;
+        Text { text: root.label; color: !root.enabled ? #708077 : root.primary ? white : #215951; font-weight: 600; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.focus(); root.invoked(); } }
+}
+
+component Section inherits Rectangle {
+    background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
+}
+
+component PathSection inherits Section {
+    in property <string> number;
+    in property <string> caption;
+    in property <string> path;
+    in property <string> placeholder;
+    in property <string> label;
+    in property <string> note;
+    in property <bool> busy;
+    callback choose();
+    height: 96px;
+    VerticalLayout {
+        padding: 13px; spacing: 7px;
+        HorizontalLayout {
+            height: 24px; spacing: 10px;
+            Text { text: root.number; font-weight: 700; font-size: 13px; color: #26746a; vertical-alignment: center; }
+            Text { text: root.caption; font-size: 17px; font-weight: 700; color: #192e31; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: root.note; font-size: 13px; color: #42685b; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            height: 36px; spacing: 10px;
+            LineEdit { horizontal-stretch: 1; min-width: 0px; text: root.path; read-only: true; placeholder-text: root.placeholder; accessible-label: root.caption; }
+            Action { width: 100px; label: root.label; enabled: !root.busy; invoked => { root.choose(); } }
+        }
+    }
+}
+
+export component PageWorkspace inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> instruction;
+    in property <string> example;
+    in property <string> action-label;
+    in property <bool> folder-output;
+    in property <string> source;
+    in property <string> count-label;
+    in property <string> output;
+    in property <bool> running;
+    in property <bool> failed;
+    in property <string> message;
+    in-out property <string> selector;
+    callback pick-source();
+    callback pick-output();
+    callback submit();
+    callback edit-selector();
+    background: #f7f6f2;
+    VerticalLayout {
+        padding-left: root.width < 730px ? 18px : 30px;
+        padding-right: root.width < 730px ? 18px : 30px;
+        padding-top: root.height < 610px ? 14px : 26px;
+        padding-bottom: 16px;
+        spacing: root.height < 610px ? 8px : 14px;
+        VerticalLayout {
+            spacing: 4px; vertical-stretch: 0;
+            Text { text: root.title; font-size: 28px; font-weight: 700; color: #192e31; }
+            Text { text: root.subtitle; font-size: 14px; color: #52655f; }
+        }
+        PathSection {
+            number: "01"; caption: "源文件"; label: "选择文件"; placeholder: "尚未选择 PDF";
+            path: root.source; note: root.count-label; busy: root.running; choose => { root.pick-source(); }
+        }
+        Section {
+            height: 126px;
+            VerticalLayout {
+                padding: 13px; spacing: 5px;
+                HorizontalLayout {
+                    height: 24px; spacing: 10px;
+                    Text { text: "02"; font-weight: 700; font-size: 13px; color: #26746a; vertical-alignment: center; }
+                    Text { text: "页码与顺序"; font-size: 17px; font-weight: 700; color: #192e31; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Text { text: root.instruction; color: #52655f; font-size: 13px; wrap: word-wrap; }
+                LineEdit {
+                    height: 35px; enabled: !root.running; text <=> root.selector;
+                    placeholder-text: root.example; accessible-label: "页码与顺序";
+                    edited(text) => { root.edit-selector(); }
+                }
+            }
+        }
+        PathSection {
+            number: "03"; caption: root.folder-output ? "输出目录" : "输出文件";
+            label: root.folder-output ? "选择目录" : "选择位置";
+            placeholder: root.folder-output ? "尚未选择保存目录" : "尚未选择新文件名";
+            path: root.output; busy: root.running; choose => { root.pick-output(); }
+        }
+        HorizontalLayout {
+            height: 40px; spacing: 12px;
+            Text { min-width: 0px; horizontal-stretch: 1; color: #50665b; font-size: 12px; wrap: word-wrap; vertical-alignment: center;
+                text: root.folder-output ? "文件按“原名-001.pdf”依次命名，不覆盖已有文件。" : "结果另存为新文件，不覆盖已有文件。"; }
+            Action { width: 132px; primary: true; label: root.running ? "处理中…" : root.action-label;
+                enabled: !root.running && root.count-label != "" && root.output != "" && root.selector != ""; invoked => { root.submit(); } }
+        }
+        if root.message != "": HorizontalLayout {
+            min-height: 50px; max-height: 100px; spacing: 8px;
+            Rectangle { width: 4px; border-radius: 2px; background: root.failed ? #aa4c3b : #126d68; }
+            TextEdit { read-only: true; text: root.message; wrap: char-wrap; font-size: 13px; accessible-label: root.failed ? "失败原因" : "任务结果"; }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

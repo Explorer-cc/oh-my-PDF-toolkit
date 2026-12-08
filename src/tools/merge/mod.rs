@@ -1,0 +1,201 @@
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
+
+use rfd::FileDialog;
+use slint::{ComponentHandle, Model, ModelNotify, ModelTracker, SharedString, Weak};
+
+use crate::{
+    AppWindow, MergeRow, MergeState, jobs,
+    pdf::{self, MergeInput},
+};
+
+struct Draft {
+    window: Weak<AppWindow>,
+    inputs: RefCell<Vec<MergeInput>>,
+    output: RefCell<Option<PathBuf>>,
+    notify: ModelNotify,
+}
+
+// Project native paths for display only; no filesystem operation uses these strings.
+impl Model for Draft {
+    type Data = MergeRow;
+
+    fn row_count(&self) -> usize {
+        self.inputs.borrow().len()
+    }
+
+    fn row_data(&self, index: usize) -> Option<MergeRow> {
+        let inputs = self.inputs.borrow();
+        let item = inputs.get(index)?;
+        let name = item.path.file_name().unwrap_or_else(|| item.path.as_os_str());
+        Some(MergeRow {
+            name: name.to_string_lossy().as_ref().into(),
+            path: item.path.to_string_lossy().as_ref().into(),
+            pages: item.pages.as_str().into(),
+        })
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &self.notify
+    }
+}
+
+impl Draft {
+    fn edit(&self, action: impl FnOnce(&MergeState<'_>) -> bool) {
+        let Some(window) = self.window.upgrade() else { return };
+        let state = window.global::<MergeState>();
+        if !state.get_running() && action(&state) {
+            clear_result(&state);
+        }
+    }
+
+    fn add(&self) {
+        self.edit(|_| {
+            let Some(paths) = pdf_dialog().set_title("添加 PDF 文件").pick_files() else {
+                return false;
+            };
+            let start = self.row_count();
+            let count = paths.len();
+            self.inputs.borrow_mut().extend(paths.into_iter().map(|path| MergeInput {
+                path,
+                pages: String::new(),
+            }));
+            self.notify.row_added(start, count);
+            true
+        });
+    }
+
+    fn move_row(&self, from: i32, to: i32) {
+        self.edit(|_| {
+            let (from, to) = (from as usize, to as usize);
+            let count = self.row_count();
+            if from >= count || to >= count || from.abs_diff(to) != 1 {
+                return false;
+            }
+            self.inputs.borrow_mut().swap(from, to);
+            self.notify.row_changed(from);
+            self.notify.row_changed(to);
+            true
+        });
+    }
+
+    fn remove(&self, index: i32) {
+        self.edit(|_| {
+            let index = index as usize;
+            if index >= self.row_count() {
+                return false;
+            }
+            self.inputs.borrow_mut().remove(index);
+            self.notify.row_removed(index, 1);
+            true
+        });
+    }
+
+    fn set_pages(&self, index: i32, pages: SharedString) {
+        self.edit(|_| {
+            let index = index as usize;
+            let mut inputs = self.inputs.borrow_mut();
+            let Some(item) = inputs.get_mut(index) else { return false };
+            if item.pages == pages.as_str() {
+                return false;
+            }
+            item.pages.clear();
+            item.pages.push_str(pages.as_str());
+            drop(inputs);
+            self.notify.row_changed(index);
+            true
+        });
+    }
+
+    fn choose_output(&self) {
+        self.edit(|state| {
+            let mut dialog = pdf_dialog().set_title("保存合并后的 PDF").set_file_name("合并结果.pdf");
+            if let Some(output) = self.output.borrow().as_deref() {
+                if let Some(dir) = output.parent() {
+                    dialog = dialog.set_directory(dir);
+                }
+                if let Some(name) = output.file_name().and_then(|s| s.to_str()) {
+                    dialog = dialog.set_file_name(name);
+                }
+            } else if let Some(dir) = self.inputs.borrow().first().and_then(|i| i.path.parent()) {
+                dialog = dialog.set_directory(dir);
+            }
+            let Some(path) = dialog.save_file() else { return false };
+            state.set_output_path(path.to_string_lossy().as_ref().into());
+            self.output.replace(Some(path));
+            true
+        });
+    }
+
+    fn submit(&self) {
+        let Some(window) = self.window.upgrade() else { return };
+        let state = window.global::<MergeState>();
+        if state.get_running() || self.row_count() == 0 {
+            return;
+        }
+        let Some(output) = self.output.borrow().clone() else { return };
+        let inputs = self.inputs.borrow().clone();
+
+        clear_result(&state);
+        state.set_running(true);
+        if let Err(err) = jobs::run(window.as_weak(), move || pdf::merge(&inputs, &output), finish) {
+            state.set_running(false);
+            state.set_error(format!("无法启动合并任务：{err}").into());
+        }
+    }
+}
+
+fn pdf_dialog() -> FileDialog {
+    FileDialog::new().add_filter("PDF 文档", &["pdf"])
+}
+
+fn clear_result(state: &MergeState<'_>) {
+    state.set_saved(false);
+    state.set_warning(SharedString::default());
+    state.set_error(SharedString::default());
+}
+
+fn finish(window: AppWindow, result: Result<Option<String>, String>) {
+    let state = window.global::<MergeState>();
+    state.set_running(false);
+    match result {
+        Ok(warning) => {
+            state.set_saved(true);
+            if let Some(message) = warning {
+                state.set_warning(message.into());
+            }
+        }
+        Err(error) => state.set_error(error.into()),
+    }
+}
+
+pub(crate) fn bind(window: &AppWindow) {
+    let state = window.global::<MergeState>();
+    let draft = Rc::new(Draft {
+        window: window.as_weak(),
+        inputs: RefCell::default(),
+        output: RefCell::default(),
+        notify: ModelNotify::default(),
+    });
+    state.set_files(draft.clone().into());
+    state.on_add_files({
+        let draft = draft.clone();
+        move || draft.add()
+    });
+    state.on_move_file({
+        let draft = draft.clone();
+        move |from, to| draft.move_row(from, to)
+    });
+    state.on_remove_file({
+        let draft = draft.clone();
+        move |index| draft.remove(index)
+    });
+    state.on_edit_pages({
+        let draft = draft.clone();
+        move |index, pages| draft.set_pages(index, pages)
+    });
+    state.on_choose_output({
+        let draft = draft.clone();
+        move || draft.choose_output()
+    });
+    state.on_submit(move || draft.submit());
+}

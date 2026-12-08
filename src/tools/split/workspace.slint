@@ -1,0 +1,39 @@
+import { PageWorkspace } from "../page_tools/workspace.slint";
+
+export global SplitState {
+    in property <string> source;
+    in property <string> output;
+    in property <string> count-label;
+    in-out property <string> selector;
+    in property <bool> running;
+    in-out property <string> message;
+    in-out property <bool> failed;
+    callback pick-source();
+    callback pick-output();
+    callback submit();
+}
+
+export component SplitWorkspace inherits PageWorkspace {
+    title: "拆分 PDF";
+    subtitle: "每个范围单独保存为一份 PDF。";
+    instruction: "用逗号隔开各份的页码范围。例如 1–3,4–6,8 会生成三份文件。";
+    example: "例如：1-3,4-6,8";
+    action-label: "开始拆分";
+    folder-output: true;
+    source: SplitState.source;
+    output: SplitState.output;
+    count-label: SplitState.count-label;
+    selector <=> SplitState.selector;
+    running: SplitState.running;
+    failed: SplitState.failed;
+    message: SplitState.message;
+    pick-source => { SplitState.pick-source(); }
+    pick-output => { SplitState.pick-output(); }
+    submit => { SplitState.submit(); }
+    edit-selector => {
+        if SplitState.count-label != "" {
+            SplitState.message = "";
+            SplitState.failed = false;
+        }
+    }
+}

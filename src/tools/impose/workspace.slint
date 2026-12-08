@@ -1,0 +1,183 @@
+import { Button, ComboBox, LineEdit, SpinBox, TextEdit } from "std-widgets.slint";
+
+export global ImposeState {
+    in property <string> source-name;
+    in-out property <string> pages;
+    in-out property <int> cols: 4;
+    in-out property <int> rows: 3;
+    in-out property <int> paper: 0;
+    in property <image> bitmap;
+    in property <int> current;
+    in property <int> sheet-count;
+    in property <bool> running;
+    in property <string> message;
+    in property <string> error;
+    callback choose(float, float);
+    callback invalidate();
+    callback preview(int, float, float);
+    callback copy-sheet(int);
+    callback save();
+}
+
+component Label inherits Text {
+    font-size: 13px;
+    color: #3c5650;
+    vertical-alignment: center;
+}
+
+component CopyButton inherits FocusScope {
+    callback invoked();
+    accessible-role: button;
+    accessible-label: "复制整图";
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.invoked(); } }
+    key-pressed(e) => {
+        if root.enabled && (e.text == Key.Return || e.text == " ") { root.invoked(); return accept; }
+        return reject;
+    }
+    Rectangle {
+        border-radius: 7px;
+        background: !root.enabled ? #dbe3de : hit.pressed ? #084d49 : hit.has-hover ? #0d5e59 : #126d68;
+        border-width: root.has-focus ? 2px : 0px; border-color: #173d36;
+        Text {
+            text: "复制整图"; color: root.enabled ? white : #73867b;
+            font-size: 15px; font-weight: 700; vertical-alignment: center; horizontal-alignment: center;
+        }
+    }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.focus(); root.invoked(); } }
+}
+
+export component ImposeWorkspace inherits Rectangle {
+    in property <string> title: "多页拼版";
+    private property <bool> ready: ImposeState.sheet-count > 0;
+    private property <length> gutter: root.width < 730px ? 18px : 30px;
+    private property <float> view-w: max(1, (stage.width - 28px) / 1px);
+    private property <float> view-h: max(1, (stage.height - 28px) / 1px);
+    background: #f7f6f2;
+    VerticalLayout {
+        padding-left: root.gutter; padding-right: root.gutter;
+        padding-top: root.height < 610px ? 14px : 24px;
+        padding-bottom: root.height < 610px ? 14px : 22px;
+        spacing: 10px;
+        VerticalLayout {
+            vertical-stretch: 0; spacing: 3px;
+            Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
+            Label { text: "把多页排成一张图，按输入顺序从左到右填入。"; }
+        }
+        Rectangle {
+            height: 140px;
+            border-radius: 10px; border-width: 1px; border-color: #d7ded6; background: #fefefc;
+            VerticalLayout {
+                padding: 12px; spacing: 8px;
+                HorizontalLayout {
+                    height: 32px; spacing: 9px;
+                    Label { text: "文档"; width: 34px; }
+                    LineEdit {
+                        min-width: 0px; horizontal-stretch: 1; read-only: true;
+                        text: ImposeState.source-name; placeholder-text: "尚未选择 PDF";
+                        accessible-label: "源文件路径";
+                    }
+                    Button {
+                        text: "选择 PDF"; width: 93px; enabled: !ImposeState.running;
+                        clicked => { ImposeState.choose(root.view-w, root.view-h); }
+                    }
+                }
+                HorizontalLayout {
+                    height: 32px; spacing: 9px;
+                    Label { text: "页码"; width: 34px; }
+                    LineEdit {
+                        text: ImposeState.pages; min-width: 0px; horizontal-stretch: 1;
+                        placeholder-text: "留空表示全部，例如 2,5,8–12"; accessible-label: "拼版页码";
+                        enabled: !ImposeState.running;
+                        edited(value) => { ImposeState.pages = value; ImposeState.invalidate(); }
+                        accepted(value) => { if ImposeState.source-name != "" { ImposeState.preview(0, root.view-w, root.view-h); } }
+                    }
+                    Button {
+                        text: "更新预览"; width: 93px; enabled: !ImposeState.running && ImposeState.source-name != "";
+                        clicked => { ImposeState.preview(0, root.view-w, root.view-h); }
+                    }
+                }
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    Label { text: "列数"; width: 35px; }
+                    SpinBox {
+                        width: 88px; minimum: 1; maximum: 12; value: ImposeState.cols;
+                        accessible-label: "列数"; enabled: !ImposeState.running;
+                        edited(n) => { ImposeState.cols = n; ImposeState.invalidate(); }
+                    }
+                    Label { text: "行数"; }
+                    SpinBox {
+                        width: 88px; minimum: 1; maximum: 12; value: ImposeState.rows;
+                        accessible-label: "行数"; enabled: !ImposeState.running;
+                        edited(n) => { ImposeState.rows = n; ImposeState.invalidate(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Label { text: "画布"; }
+                    ComboBox {
+                        width: 145px; model: ["原尺寸展开", "固定 A4 纸张"];
+                        current-index: ImposeState.paper; accessible-label: "画布尺寸";
+                        enabled: !ImposeState.running;
+                        selected(value) => { ImposeState.paper = self.current-index; ImposeState.invalidate(); }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            min-height: 140px; vertical-stretch: 1;
+            border-radius: 12px; border-width: 1px; border-color: #cdd8cd; background: #e8ede6;
+            VerticalLayout {
+                padding: 10px; spacing: 4px;
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    Rectangle { width: 4px; height: 16px; border-radius: 2px; background: #126d68; }
+                    Label { text: "整张预览"; color: #244b42; font-weight: 700; font-size: 15px; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: "上一张"; width: 70px; enabled: root.ready && !ImposeState.running && ImposeState.current > 0;
+                        clicked => { ImposeState.preview(ImposeState.current - 1, root.view-w, root.view-h); }
+                    }
+                    Label {
+                        text: root.ready ? "\{ImposeState.current + 1} / \{ImposeState.sheet-count}" : "—";
+                        min-width: 46px; horizontal-alignment: center; font-weight: 700;
+                    }
+                    Button {
+                        text: "下一张"; width: 70px;
+                        enabled: !ImposeState.running && ImposeState.current + 1 < ImposeState.sheet-count;
+                        clicked => { ImposeState.preview(ImposeState.current + 1, root.view-w, root.view-h); }
+                    }
+                }
+                stage := Rectangle {
+                    min-height: 60px; vertical-stretch: 1;
+                    if root.ready: Image {
+                        x: 14px; y: 14px; width: max(1px, parent.width - 28px); height: max(1px, parent.height - 28px);
+                        source: ImposeState.bitmap; image-fit: contain;
+                        accessible-label: "第 \{ImposeState.current + 1} 张拼版";
+                    }
+                    if !root.ready: VerticalLayout {
+                        alignment: center; spacing: 4px;
+                        Text {
+                            text: ImposeState.running ? "正在排版…" : ImposeState.source-name == "" ? "尚未选择文档" : "点击“更新预览”查看拼版";
+                            font-size: 17px; font-weight: 600; color: #476257; horizontal-alignment: center;
+                        }
+                        Label { text: "最后一张未填满的格子留白。"; horizontal-alignment: center; }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 42px; spacing: 9px;
+            Label {
+                text: ImposeState.message != "" ? ImposeState.message : "复制当前拼版，或将全部拼版另存为 PDF。";
+                min-width: 0px; horizontal-stretch: 1; overflow: elide;
+            }
+            Button { text: "保存 PDF"; width: 100px; enabled: root.ready && !ImposeState.running; clicked => { ImposeState.save(); } }
+            CopyButton {
+                width: 118px; enabled: root.ready && !ImposeState.running;
+                invoked => { ImposeState.copy-sheet(ImposeState.current); }
+            }
+        }
+        if ImposeState.error != "": TextEdit {
+            height: 60px; text: ImposeState.error; read-only: true; wrap: char-wrap; accessible-label: "拼版失败原因";
+        }
+    }
+}
