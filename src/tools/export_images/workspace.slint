@@ -1,4 +1,5 @@
 import { Button, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
 
 export global ExportImagesState {
     in property <string> source;
@@ -15,10 +16,22 @@ export global ExportImagesState {
 export component ExportImagesWorkspace inherits Rectangle {
     in property <string> title;
     background: #f7f6f2;
-    VerticalLayout {
-        padding: 24px; spacing: 12px;
-        Text { text: root.title; color: #192e31; font-size: 27px; font-weight: 700; }
+    WorkspaceLayout {
+        padding-bottom: 24px; spacing: 12px;
+        Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
         Text { text: "每页保存一张 PNG，包含页面上可见的文字、图片和矢量图形。"; color: #546860; font-size: 14px; wrap: word-wrap; }
+        Rectangle {
+            height: 90px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
+            VerticalLayout {
+                padding: 15px; spacing: 6px;
+                Text { text: "源 PDF"; font-weight: 600; color: #203d38; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: ExportImagesState.source; placeholder-text: "尚未选择文件"; accessible-label: "源 PDF 路径"; }
+                    Button { text: "选择文件"; enabled: !ExportImagesState.running; clicked => { ExportImagesState.choose-source(); } }
+                }
+            }
+        }
         Rectangle {
             height: 84px; border-radius: 12px; background: #e6efe8;
             HorizontalLayout {
@@ -40,15 +53,9 @@ export component ExportImagesWorkspace inherits Rectangle {
             }
         }
         Rectangle {
-            height: 170px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
+            height: 90px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
             VerticalLayout {
                 padding: 15px; spacing: 6px;
-                Text { text: "源 PDF"; font-weight: 600; color: #203d38; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: ExportImagesState.source; placeholder-text: "尚未选择文件"; accessible-label: "源 PDF 路径"; }
-                    Button { text: "选择文件"; enabled: !ExportImagesState.running; clicked => { ExportImagesState.choose-source(); } }
-                }
                 Text { text: "图片保存目录"; font-weight: 600; color: #203d38; }
                 HorizontalLayout {
                     spacing: 8px;

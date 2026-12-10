@@ -1,4 +1,6 @@
-import { Button, ListView, TextEdit } from "std-widgets.slint";
+import { ListView, TextEdit } from "std-widgets.slint";
+import { Action, EmptyFileList, FileRowAction } from "../../../ui/file-list-actions.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
 
 export struct ImagesPdfRow { name: string, path: string }
 
@@ -10,6 +12,8 @@ export global ImagesPdfState {
     in property <string> output-path;
     callback add-images();
     callback move-image(int, int);
+    callback reverse-files();
+    callback sort-files();
     callback remove-image(int);
     callback export-pdf();
 }
@@ -32,35 +36,32 @@ component ImageRow inherits Rectangle {
             Text { text: root.entry.name; overflow: elide; color: #192e31; font-size: 14px; font-weight: 600; }
             Text { text: root.entry.path; overflow: elide; color: #596c63; font-size: 11px; }
         }
-        Button {
-            width: 52px; height: 32px; text: "上移";
+        FileRowAction {
+            label: "上移";
             accessible-label: "上移：" + root.entry.name;
             enabled: !ImagesPdfState.running && root.index > 0;
-            clicked => { ImagesPdfState.move-image(root.index, root.index - 1); }
+            invoked => { ImagesPdfState.move-image(root.index, root.index - 1); }
         }
-        Button {
-            width: 52px; height: 32px; text: "下移";
+        FileRowAction {
+            label: "下移";
             accessible-label: "下移：" + root.entry.name;
             enabled: !ImagesPdfState.running && root.index + 1 < ImagesPdfState.files.length;
-            clicked => { ImagesPdfState.move-image(root.index, root.index + 1); }
+            invoked => { ImagesPdfState.move-image(root.index, root.index + 1); }
         }
-        Button {
-            width: 52px; height: 32px; text: "移除";
+        FileRowAction {
+            label: "移除";
             accessible-label: "移除：" + root.entry.name;
             enabled: !ImagesPdfState.running;
-            clicked => { ImagesPdfState.remove-image(root.index); }
+            invoked => { ImagesPdfState.remove-image(root.index); }
         }
     }
 }
 
 export component ImagesPdfWorkspace inherits Rectangle {
-    in property <string> title: "图片合并为 PDF";
+    in property <string> title;
     private property <bool> empty: ImagesPdfState.files.length == 0;
-    private property <length> gutter: root.width < 730px ? 18px : 30px;
     background: #f7f6f2;
-    VerticalLayout {
-        padding-left: root.gutter; padding-right: root.gutter;
-        padding-top: root.height < 610px ? 14px : 26px;
+    WorkspaceLayout {
         padding-bottom: root.height < 610px ? 14px : 22px;
         spacing: root.height < 610px ? 10px : 15px;
         VerticalLayout {
@@ -78,19 +79,28 @@ export component ImagesPdfWorkspace inherits Rectangle {
                     Text { text: "图片顺序"; color: #192e31; font-size: 18px; font-weight: 700; vertical-alignment: center; }
                     Text { text: "共 \{ImagesPdfState.files.length} 张"; color: #52655f; font-size: 12px; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
-                    Button {
-                        text: "添加图片"; width: 104px; enabled: !ImagesPdfState.running;
-                        clicked => { ImagesPdfState.add-images(); }
+                    if !root.empty : Action {
+                        width: 60px; label: "逆序";
+                        enabled: ImagesPdfState.files.length > 1 && !ImagesPdfState.running;
+                        invoked => { ImagesPdfState.reverse-files(); }
+                    }
+                    if !root.empty : Action {
+                        width: 116px; label: "按自然序排序";
+                        enabled: ImagesPdfState.files.length > 1 && !ImagesPdfState.running;
+                        invoked => { ImagesPdfState.sort-files(); }
+                    }
+                    if !root.empty : Action {
+                        label: "继续添加"; width: 100px; enabled: !ImagesPdfState.running;
+                        invoked => { ImagesPdfState.add-images(); }
                     }
                 }
                 Rectangle { height: 1px; background: #d7ded6; }
                 Rectangle {
                     min-height: 65px; vertical-stretch: 1; clip: true; border-radius: 6px;
                     background: root.empty ? #f2f5ef : #fefefc;
-                    if root.empty : VerticalLayout {
-                        alignment: center; spacing: 5px;
-                        Text { text: "还没有图片"; horizontal-alignment: center; font-size: 16px; font-weight: 600; color: #39534a; }
-                        Text { text: "点击“添加图片”，可一次选择多张 PNG 或 JPEG 图片。"; horizontal-alignment: center; font-size: 13px; color: #596c62; }
+                    if root.empty : EmptyFileList {
+                        label: "添加图片"; hint: "可多选 PNG、JPEG 图片"; running: ImagesPdfState.running;
+                        add => { ImagesPdfState.add-images(); }
                     }
                     if !root.empty : ListView {
                         for item[i] in ImagesPdfState.files : ImageRow { width: parent.width; entry: item; index: i; }
@@ -108,18 +118,18 @@ export component ImagesPdfWorkspace inherits Rectangle {
         }
         HorizontalLayout {
             height: 42px; spacing: 9px;
-            Rectangle { width: 4px; border-radius: 2px; background: ImagesPdfState.error != "" ? #9d4334 : #126d68; }
+            Rectangle { width: 4px; border-radius: 2px; background: ImagesPdfState.error != "" ? #9d4334 : root.empty ? transparent : #126d68; }
             VerticalLayout {
                 horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
                 Text {
                     color: ImagesPdfState.error != "" ? #92392d : #365c50; font-size: 14px; font-weight: 600; overflow: elide;
-                    text: ImagesPdfState.running ? "正在导出…" : ImagesPdfState.error != "" ? "导出失败" : ImagesPdfState.saved ? "已保存，共 \{ImagesPdfState.files.length} 页" : root.empty ? "先添加要合并的图片" : "可调整顺序，或直接导出";
+                    text: ImagesPdfState.running ? "正在导出…" : ImagesPdfState.error != "" ? "导出失败" : ImagesPdfState.saved ? "已保存，共 \{ImagesPdfState.files.length} 页" : root.empty ? "" : "可调整顺序，或直接导出";
                 }
                 if ImagesPdfState.running || ImagesPdfState.saved : Text { text: ImagesPdfState.output-path; overflow: elide; color: #596d67; font-size: 11px; }
             }
-            Button {
-                text: "导出 PDF…"; width: 128px; enabled: !root.empty && !ImagesPdfState.running;
-                clicked => { ImagesPdfState.export-pdf(); }
+            Action {
+                label: "导出 PDF…"; primary: true; width: 128px; enabled: !root.empty && !ImagesPdfState.running;
+                invoked => { ImagesPdfState.export-pdf(); }
             }
         }
         if ImagesPdfState.error != "" : TextEdit {

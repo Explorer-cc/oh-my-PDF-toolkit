@@ -1,0 +1,138 @@
+import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Action } from "../../../ui/file-list-actions.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+
+export global OfficeState {
+    in property <bool> checked;
+    in property <bool> checking;
+    in property <bool> word;
+    in property <bool> powerpoint;
+    in property <string> detection-title: "等待检测本机 Office";
+    in property <string> detection-detail;
+    in property <[string]> files;
+    in property <bool> needs-word;
+    in property <bool> needs-powerpoint;
+    in property <string> directory;
+    in property <bool> running;
+    in property <bool> failed;
+    in property <string> message;
+    in property <string> details;
+    out property <bool> unlocked: word || powerpoint;
+    out property <bool> can-choose: checked && !checking && !running && unlocked;
+    out property <bool> compatible: (!needs-word || word) && (!needs-powerpoint || powerpoint);
+    out property <bool> can-export: can-choose && compatible && files.length > 0 && directory != "";
+    callback detect();
+    callback choose-files();
+    callback choose-directory();
+    callback export-pdf();
+}
+
+export component OfficeWorkspace inherits Rectangle {
+    in property <string> title;
+    // Until a component is found, the panel itself says why: no banner above a greyed form.
+    private property <bool> locked: !OfficeState.unlocked;
+    private property <color> detection-color: OfficeState.checking ? #52655f
+        : OfficeState.word && OfficeState.powerpoint ? #126d68
+        : !root.locked ? #865317
+        : OfficeState.failed ? #92392d : #803f30;
+    private property <string> invitation: OfficeState.word && OfficeState.powerpoint ? "选择 DOC、DOCX、PPT 或 PPTX 文件"
+        : OfficeState.word ? "选择 DOC 或 DOCX 文件" : "选择 PPT 或 PPTX 文件";
+    init => { if !OfficeState.checked && !OfficeState.checking { OfficeState.detect(); } }
+    background: #f7f6f2;
+    WorkspaceLayout {
+        spacing: 12px; padding-bottom: 18px;
+        Text { text: root.title; font-size: 28px; font-weight: 700; color: #192e31; }
+        Rectangle {
+            vertical-stretch: 1; min-height: 150px;
+            border-radius: 12px; border-width: 1px; border-color: #d7ded6; background: #fefefc;
+            if root.locked: VerticalLayout {
+                alignment: center; spacing: 10px; padding-left: 24px; padding-right: 24px;
+                if !OfficeState.checking: Rectangle {
+                    height: 34px;
+                    Image { source: @image-url("../../../ui/icons/lock.svg"); width: 30px; height: 30px; x: (parent.width - self.width) / 2; image-fit: contain; }
+                }
+                Text { text: OfficeState.detection-title; horizontal-alignment: center; font-size: 18px; font-weight: 700; color: root.detection-color; }
+                Text { text: OfficeState.detection-detail; horizontal-alignment: center; font-size: 13px; color: #465c54; wrap: word-wrap; }
+                if OfficeState.failed && OfficeState.details != "": Text {
+                    text: OfficeState.details; horizontal-alignment: center; font-size: 13px; color: #92392d; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    height: 46px; padding-top: 12px; alignment: center;
+                    Action {
+                        width: 110px; label: "重新检测"; enabled: !OfficeState.checking && !OfficeState.running;
+                        invoked => { OfficeState.detect(); }
+                    }
+                }
+            }
+            if !root.locked: VerticalLayout {
+                padding: 14px; spacing: 8px;
+                HorizontalLayout {
+                    height: 30px; spacing: 8px;
+                    Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.detection-color; }
+                    Text { text: OfficeState.detection-title; font-size: 15px; font-weight: 700; color: root.detection-color; vertical-alignment: center; }
+                    if OfficeState.detection-detail != "": Text {
+                        text: OfficeState.detection-detail; font-size: 13px; color: #52655f; vertical-alignment: center; overflow: elide;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Action {
+                        width: 94px; height: 30px; label: "重新检测"; enabled: !OfficeState.checking && !OfficeState.running;
+                        invoked => { OfficeState.detect(); }
+                    }
+                }
+                Rectangle { height: 1px; background: #d7ded6; }
+                HorizontalLayout {
+                    height: 38px; spacing: 8px;
+                    Text { text: "源文件"; color: #192e31; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                    if OfficeState.files.length > 0 : Text { text: "共 \{OfficeState.files.length} 个"; color: #52655f; font-size: 13px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Action {
+                        width: 112px; label: OfficeState.files.length == 0 ? "选择文件…" : "重新选择…";
+                        enabled: OfficeState.can-choose; invoked => { OfficeState.choose-files(); }
+                    }
+                }
+                Rectangle {
+                    clip: true; vertical-stretch: 1; min-height: 56px;
+                    if OfficeState.files.length == 0 : Text {
+                        text: root.invitation; vertical-alignment: center; horizontal-alignment: center; color: #596c62; font-size: 14px;
+                    }
+                    if OfficeState.files.length > 0 : ListView {
+                        for file[i] in OfficeState.files : Rectangle {
+                            width: parent.width; height: 34px; background: mod(i, 2) == 0 ? #f5f7f2 : #fefefc;
+                            Text {
+                                x: 8px; width: parent.width - 16px; text: file; vertical-alignment: center; overflow: elide; color: #29463c; font-size: 13px;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.locked: VerticalLayout {
+            vertical-stretch: 0; spacing: 6px;
+            Text { text: "PDF 保存目录"; font-weight: 600; color: #203d38; }
+            HorizontalLayout {
+                height: 38px; spacing: 10px;
+                LineEdit {
+                    min-width: 0px; horizontal-stretch: 1; text: OfficeState.directory; read-only: true;
+                    placeholder-text: "尚未选择目录"; accessible-label: "PDF 保存目录";
+                }
+                Action { width: 112px; label: "选择目录…"; enabled: OfficeState.can-choose; invoked => { OfficeState.choose-directory(); } }
+            }
+        }
+        if !root.locked: HorizontalLayout {
+            height: 44px; spacing: 10px;
+            Text {
+                min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; font-size: 13px;
+                color: OfficeState.failed ? #92392d : #365c50;
+                text: OfficeState.running ? "正在逐个导出 PDF…" : OfficeState.message != "" ? OfficeState.message :
+                    !OfficeState.compatible ? "所选文件包含当前不能转换的格式，请重新选择。" : "每个文件单独保存为同名 PDF；遇到重名时添加序号。";
+            }
+            Action {
+                width: 120px; label: "导出 PDF"; primary: true; enabled: OfficeState.can-export;
+                invoked => { OfficeState.export-pdf(); }
+            }
+        }
+        if !root.locked && OfficeState.details != "": TextEdit {
+            height: 76px; text: OfficeState.details; read-only: true; wrap: char-wrap; accessible-label: "任务详情";
+        }
+    }
+}

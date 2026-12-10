@@ -51,6 +51,13 @@ impl Images {
         }
     }
 
+    fn reorder(&self, apply: fn(&mut [PathBuf])) -> bool {
+        if self.row_count() < 2 { return false; }
+        apply(Arc::make_mut(&mut self.paths.borrow_mut()).as_mut_slice());
+        self.notify.reset();
+        true
+    }
+
     fn remove(&self, index: usize) {
         if index < self.row_count() {
             Arc::make_mut(&mut self.paths.borrow_mut()).remove(index);
@@ -134,6 +141,14 @@ pub(crate) fn bind(window: &AppWindow) {
     state.on_move_image({
         let d = draft.clone();
         move |from, to| d.edit(|| { d.images.move_file(from as usize, to as usize); true })
+    });
+    state.on_reverse_files({
+        let d = draft.clone();
+        move || d.edit(|| d.images.reorder(<[PathBuf]>::reverse))
+    });
+    state.on_sort_files({
+        let d = draft.clone();
+        move || d.edit(|| d.images.reorder(|paths| paths.sort_by(|a, b| super::compare_file_names(a, b))))
     });
     state.on_remove_image({
         let d = draft.clone();

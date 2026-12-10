@@ -1,0 +1,92 @@
+import { Button, LineEdit, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+
+export global PasswordState {
+    in property <string> add-source;
+    in property <string> remove-source;
+    in-out property <string> new-password;
+    in-out property <string> confirmation;
+    in-out property <string> known-password;
+    in property <bool> add-running;
+    in property <bool> remove-running;
+    in property <bool> add-failed;
+    in property <bool> remove-failed;
+    in-out property <string> add-message;
+    in-out property <string> remove-message;
+    callback choose-add();
+    callback choose-remove();
+    callback submit-add();
+    callback submit-remove();
+}
+
+component PasswordSection inherits Rectangle {
+    in property <bool> adding;
+    in property <string> source;
+    in property <bool> running;
+    in property <bool> failed;
+    in-out property <string> message;
+    in-out property <string> password;
+    in-out property <string> confirmation;
+    private property <bool> mismatch: adding && confirmation != "" && confirmation != password;
+    callback choose();
+    callback submit();
+    min-width: 0px; horizontal-stretch: 1;
+    background: #fefefc; border-color: #d7ded6; border-width: 1px; border-radius: 12px;
+    VerticalLayout {
+        alignment: start; padding: 16px; spacing: 8px;
+        Text { text: root.adding ? "添加密码" : "移除密码"; color: #203d38; font-size: 20px; font-weight: 700; }
+        Text { text: root.adding ? "给未加密的 PDF 设置打开密码。" : "用已知密码另存一份无密码的 PDF。"; wrap: word-wrap; color: #546860; font-size: 13px; }
+        Rectangle { height: 4px; }
+        Text { text: "源 PDF"; color: #203d38; font-weight: 600; }
+        HorizontalLayout {
+            spacing: 6px;
+            LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: root.source; placeholder-text: "尚未选择文件"; accessible-label: root.adding ? "添加密码的源 PDF" : "移除密码的源 PDF"; }
+            Button { text: "选择文件"; enabled: !root.running; clicked => { root.choose(); } }
+        }
+        Text { text: root.adding ? "新密码" : "已知密码"; color: #203d38; font-weight: 600; }
+        LineEdit {
+            min-width: 0px; input-type: InputType.password; text <=> root.password; enabled: !root.running;
+            accessible-label: root.adding ? "新密码" : "已知密码";
+            edited(_) => { root.message = ""; }
+        }
+        if root.adding: Text { text: "确认新密码"; color: #203d38; font-weight: 600; }
+        if root.adding: LineEdit {
+            min-width: 0px; input-type: InputType.password; text <=> root.confirmation; enabled: !root.running; accessible-label: "确认新密码";
+            edited(_) => { root.message = ""; }
+        }
+        if root.mismatch: Text { text: "两次输入的密码不一致。"; color: #92392d; font-size: 13px; }
+        Button {
+            text: root.running ? "正在另存…" : root.adding ? "添加密码并另存…" : "移除密码并另存…";
+            primary: true;
+            enabled: !root.running && root.source != "" && root.password != "" && (!root.adding || root.password == root.confirmation);
+            clicked => { root.submit(); }
+        }
+        if root.message != "": Text { text: root.failed ? "未能另存" : "另存结果"; color: root.failed ? #92392d : #126d68; font-weight: 600; }
+        if root.message != "": TextEdit { min-width: 0px; height: 88px; read-only: true; wrap: char-wrap; text: root.message; accessible-label: root.adding ? "添加密码结果" : "移除密码结果"; }
+    }
+}
+
+export component PasswordWorkspace inherits Rectangle {
+    in property <string> title;
+    background: #f7f6f2;
+    WorkspaceLayout {
+        padding-bottom: 20px; spacing: 12px;
+        Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
+        Text { text: "处理结果另存为新的 PDF，不覆盖原文件或其他已有文件。"; wrap: word-wrap; color: #546860; font-size: 14px; }
+        HorizontalLayout {
+            vertical-stretch: 1; spacing: 12px;
+            PasswordSection {
+                adding: true; source: PasswordState.add-source; running: PasswordState.add-running; failed: PasswordState.add-failed;
+                password <=> PasswordState.new-password; confirmation <=> PasswordState.confirmation; message <=> PasswordState.add-message;
+                choose => { PasswordState.choose-add(); }
+                submit => { PasswordState.submit-add(); }
+            }
+            PasswordSection {
+                source: PasswordState.remove-source; running: PasswordState.remove-running; failed: PasswordState.remove-failed;
+                password <=> PasswordState.known-password; message <=> PasswordState.remove-message;
+                choose => { PasswordState.choose-remove(); }
+                submit => { PasswordState.submit-remove(); }
+            }
+        }
+    }
+}

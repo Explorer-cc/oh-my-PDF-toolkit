@@ -8,11 +8,15 @@ import { ImposeWorkspace } from "../src/tools/impose/workspace.slint";
 import { BlankWorkspace } from "../src/tools/blank/workspace.slint";
 import { ImagesPdfWorkspace } from "../src/tools/images_pdf/workspace.slint";
 import { ExportImagesWorkspace } from "../src/tools/export_images/workspace.slint";
+import { PasswordWorkspace } from "../src/tools/password/workspace.slint";
+export { PasswordState } from "../src/tools/password/workspace.slint";
+import { OfficeWorkspace } from "../src/tools/office/workspace.slint";
+export { OfficeState } from "../src/tools/office/workspace.slint";
 export { SplitState } from "../src/tools/split/workspace.slint";
-export { ExtractState } from "../src/tools/extract/workspace.slint";
+export { ExtractState, RulePreview } from "../src/tools/extract/workspace.slint";
 export { ReorderState } from "../src/tools/reorder/workspace.slint";
 export { ImposeState } from "../src/tools/impose/workspace.slint";
-export { BlankState } from "../src/tools/blank/workspace.slint";
+export { BlankState, BlankThumb } from "../src/tools/blank/workspace.slint";
 export { ImagesPdfState, ImagesPdfRow } from "../src/tools/images_pdf/workspace.slint";
 export { ExportImagesState } from "../src/tools/export_images/workspace.slint";
 
@@ -25,6 +29,8 @@ export global Glyphs {
     out property <image> blank: @image-url("icons/blank.svg");
     out property <image> images-pdf: @image-url("icons/images_pdf.svg");
     out property <image> export-images: @image-url("icons/export_images.svg");
+    out property <image> password: @image-url("icons/password.svg");
+    out property <image> office: @image-url("icons/office.svg");
 }
 export struct ToolCard { key: string, title: string, icon: image }
 
@@ -63,19 +69,21 @@ export component AppWindow inherits Window {
         Rectangle {
             width: 184px; background: #edf1eb;
             VerticalLayout {
+                // Tile heights follow the window. Fixing x keeps this list from
+                // feeding its own minimum height back into the window's size.
+                x: 0px;
                 padding-left: 12px; padding-right: 12px; padding-top: 20px; padding-bottom: 12px; spacing: 5px;
                 Text { text: root.product-name; height: 26px; color: #126d68; font-size: 17px; font-weight: 700; }
                 Text { text: "文档工作台"; height: 38px; color: #192e31; font-size: 23px; font-weight: 700; }
                 Rectangle { height: 20px; }
                 Text { text: "工作区"; height: 24px; color: #546860; font-size: 13px; }
                 for card in root.tools: ToolTile {
+                    height: root.height < 700px ? 42px : 50px;
                     card: card;
                     selected: root.active-tool.key == card.key;
                     activate => { root.active-tool = card; root.showing-about = false; }
                 }
                 Rectangle { vertical-stretch: 1; }
-                Rectangle { height: 1px; background: #c9d4cb; }
-                Text { text: "本地文件处理"; height: 28px; color: #53665e; font-size: 12px; }
             }
         }
         Rectangle {
@@ -88,6 +96,8 @@ export component AppWindow inherits Window {
             if root.active-tool.key == "blank": BlankWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "images_pdf": ImagesPdfWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "export_images": ExportImagesWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "password": PasswordWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "office": OfficeWorkspace { title: root.active-tool.title; }
         }
     }
     if root.showing-about: Rectangle {

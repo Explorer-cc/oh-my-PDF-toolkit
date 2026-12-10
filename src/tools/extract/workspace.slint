@@ -1,9 +1,12 @@
 import { PageWorkspace } from "../page_tools/workspace.slint";
 
+export struct RulePreview { valid: bool, text: string }
+
 export global ExtractState {
     in property <string> source;
     in property <string> output;
     in property <string> count-label;
+    in property <int> page-count;
     in-out property <string> selector;
     in property <bool> running;
     in-out property <string> message;
@@ -11,12 +14,14 @@ export global ExtractState {
     callback pick-source();
     callback pick-output();
     callback submit();
+    pure callback preview-rule(string, int) -> RulePreview;
 }
 
 export component ExtractWorkspace inherits PageWorkspace {
+    private property <RulePreview> preview: ExtractState.preview-rule(root.selector, ExtractState.page-count);
     title: "提取页面";
     subtitle: "将选中的页面按输入顺序另存为一份 PDF。";
-    instruction: "用逗号隔开页码或范围。可以重复选页，例如 5,2,5 会保留两次第 5 页。";
+    instruction: "用逗号隔开页码或范围，可重复选页。也可单独输入公式；在整条规则前加 ! 表示排除，例如 !4n+1 排除第 1、5、9… 页。";
     example: "例如：5,2,5,8-12";
     action-label: "提取并保存";
     folder-output: false;
@@ -24,6 +29,10 @@ export component ExtractWorkspace inherits PageWorkspace {
     output: ExtractState.output;
     count-label: ExtractState.count-label;
     selector <=> ExtractState.selector;
+    show-rule-tools: true;
+    selector-valid: ExtractState.page-count > 0 && root.preview.valid;
+    rule-summary: ExtractState.page-count <= 0 ? "选择源文件后可预览页码。"
+        : root.selector == "" ? "输入页码或选择奇偶页，即可预览提取结果。" : root.preview.text;
     running: ExtractState.running;
     failed: ExtractState.failed;
     message: ExtractState.message;

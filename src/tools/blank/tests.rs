@@ -1,7 +1,8 @@
 use std::fs;
-use image::Rgb;
+use image::{Rgb, RgbImage};
 use tempfile::tempdir;
-use super::*;
+use crate::pdf::render::Document;
+use super::detection::{is_blank, save, scan, thumbnails};
 
 #[path = "fixture.rs"]
 mod fixture;
@@ -11,9 +12,66 @@ fn exact_white_fraction_counts_all_three_channels_without_rounding() {
     for channel in 0..3 {
         let mut image = RgbImage::from_pixel(100, 100, Rgb([250, 250, 250]));
         for x in 0..100 { image.get_pixel_mut(x, 0).0[channel] = 249; }
-        assert!(is_blank(&image));
+        assert!(is_blank(&image, 250));
         image.get_pixel_mut(0, 1).0[channel] = 249;
-        assert!(!is_blank(&image));
+        assert!(!is_blank(&image, 250));
+    }
+}
+
+#[test]
+fn preview_only_reports_original_pages_for_the_selected_rgb_cutoff() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("shades.pdf");
+    fixture::pdf(&input, &[
+        (20, 20, "0 0 20 20 re f"),                  // black
+        (20, 20, "0.8 0.8 0.8 rg 0 0 20 20 re f"),   // RGB (204, 204, 204)
+        (20, 20, ""),                                // white
+        (20, 20, "0 0 20 20 re f"),
+        (20, 20, ""),
+    ]);
+    let original = fs::read(&input).unwrap();
+    for (cutoff, removed) in [(0, &[1, 2, 3, 4, 5][..]), (204, &[2, 3, 5]), (205, &[3, 5]), (255, &[3, 5])] {
+        let plan = scan(&input, cutoff).unwrap();
+        assert_eq!(plan.total, 5);
+        assert_eq!(plan.removed, removed, "RGB cutoff {cutoff}");
+        assert_eq!(plan.total - plan.kept, removed.len());
+    }
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert_eq!(fs::read(&input).unwrap(), original);
+}
+
+#[test]
+fn thumbnails_show_the_images_of_original_pages_2_3_and_5() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("tints.pdf");
+    fixture::pdf(&input, &[
+        (40, 20, "0 0 40 20 re f"),
+        (40, 20, "1 0.8 0.8 rg 0 0 40 20 re f"),
+        (20, 40, "0.8 1 0.8 rg 0 0 20 40 re f"),
+        (40, 20, "0 0 40 20 re f"),
+        (20, 20, "0.8 0.8 1 rg 0 0 20 20 re f"),
+    ]);
+    let plan = scan(&input, 204).unwrap();
+    let sheet = thumbnails(&plan, 0, 8).unwrap();
+    let samples: Vec<_> = sheet.iter().map(|(number, image)| {
+        (*number, image.dimensions(), image.get_pixel(image.width() / 2, image.height() / 2).0)
+    }).collect();
+    assert_eq!(samples, [
+        (2, (180, 90), [255, 204, 204]),
+        (3, (70, 140), [204, 255, 204]),
+        (5, (140, 140), [204, 204, 255]),
+    ]);
+}
+
+#[test]
+fn thumbnail_sheets_limit_images_to_the_selected_size_and_keep_the_remainder() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("fourteen.pdf");
+    fixture::pdf(&input, &[(20, 20, ""); 14]);
+    let plan = scan(&input, 0).unwrap();
+    for (size, sheet, expected) in [(8, 0, 1..=8), (8, 1, 9..=14), (12, 0, 1..=12), (12, 1, 13..=14)] {
+        let images = thumbnails(&plan, sheet, size).unwrap();
+        assert!(images.iter().map(|(page, _)| *page).eq(expected), "size {size}, sheet {sheet}");
     }
 }
 
@@ -29,9 +87,10 @@ fn original_page_numbers_and_vector_content_survive_threshold_selection() {
         (100, 100, "10 10 30 30 re f BT /F1 18 Tf 10 60 Td (ABC) Tj ET"),
     ]);
     let original = fs::read(&input).unwrap();
-    let report = remove_blank(&input, &out).unwrap();
-    assert_eq!(report.removed, "1,3");
-    assert_eq!(report.kept, 2);
+    let plan = scan(&input, 250).unwrap();
+    assert_eq!(plan.removed, [1, 3]);
+    assert_eq!(plan.kept, 2);
+    save(&input, &out, &plan).unwrap();
     assert_eq!(fs::read(&input).unwrap(), original);
     let output = fs::read(&out).unwrap();
     let objects = String::from_utf8_lossy(&output);
@@ -56,8 +115,10 @@ fn all_blank_leaves_source_intact_and_never_creates_an_empty_output() {
     let out = dir.path().join("result.pdf");
     fixture::pdf(&input, &[(100, 100, ""), (100, 100, "0 0 1 1 re f")]);
     let original = fs::read(&input).unwrap();
-    let report = remove_blank(&input, &out).unwrap();
-    assert_eq!((report.kept, report.removed.as_str()), (0, "1-2"));
+    let plan = scan(&input, 250).unwrap();
+    assert_eq!(plan.kept, 0);
+    assert_eq!(plan.removed, [1, 2]);
+    save(&input, &out, &plan).unwrap();
     assert!(!out.exists());
     assert_eq!(fs::read(&input).unwrap(), original);
 }
@@ -70,9 +131,30 @@ fn existing_output_and_source_cannot_be_replaced() {
     fixture::pdf(&input, &[(100, 100, "0 0 30 30 re f")]);
     let before = fs::read(&input).unwrap();
     fs::write(&out, b"important").unwrap();
-    assert!(remove_blank(&input, &out).is_err());
-    assert!(remove_blank(&input, &input).is_err());
+    let plan = scan(&input, 250).unwrap();
+    assert!(save(&input, &out, &plan).is_err());
+    assert!(save(&input, &input, &plan).is_err());
     assert_eq!(fs::read(&out).unwrap(), b"important");
     assert_eq!(fs::read(&input).unwrap(), before);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn changed_source_requires_a_fresh_preview_before_saving() {
+    let dir = tempdir().unwrap();
+    let input = dir.path().join("edited.pdf");
+    let out = dir.path().join("result.pdf");
+    fixture::pdf(&input, &[(20, 20, ""), (20, 20, "0 0 20 20 re f")]);
+    let old = scan(&input, 250).unwrap();
+
+    // Rewrite with a different size so detection does not depend on timestamp precision.
+    fixture::pdf(&input, &[(20, 20, "0 0 20 20 re f")]);
+    assert!(thumbnails(&old, 0, 8).unwrap_err().contains("重新预览"));
+    assert!(save(&input, &out, &old).unwrap_err().contains("重新预览"));
+    assert!(!out.exists());
+
+    let updated = scan(&input, 250).unwrap();
+    assert!(thumbnails(&updated, 0, 8).unwrap().is_empty());
+    save(&input, &out, &updated).unwrap();
+    assert_eq!(Document::open(&out).unwrap().len(), 1);
 }

@@ -37,12 +37,13 @@ impl Paths {
 // Slint generates distinct Rust types for the three globals. Bind identical events
 // once, with the originating global fixed at compile time (never the active card).
 macro_rules! bind_page_tool {
-    ($state:ident, $kind:ident, $name:literal) => {
+    ($state:ident, $kind:ident, $name:literal $(, $configure:path, $set_count:ident)?) => {
         pub(crate) fn bind(window: &crate::AppWindow) {
             use crate::{jobs, pdf::page_ops::{self, Operation}, $state};
             use slint::ComponentHandle;
             use std::rc::Rc;
             let state = window.global::<$state>();
+            $($configure(&state);)?
             let paths = Rc::new(super::page_tools::Paths::default());
             state.on_pick_source({
                 let ui = window.as_weak();
@@ -54,6 +55,7 @@ macro_rules! bind_page_tool {
                     let Some(path) = paths.source() else { return };
                     state.set_source(path.to_string_lossy().as_ref().into());
                     state.set_count_label(Default::default());
+                    $(state.$set_count(0);)?
                     state.set_failed(false);
                     state.set_message("正在读取页数…".into());
                     state.set_running(true);
@@ -63,6 +65,7 @@ macro_rules! bind_page_tool {
                         match result {
                             Ok(count) => {
                                 state.set_count_label(format!("共 {count} 页").into());
+                                $(state.$set_count(count as i32);)?
                                 state.set_message(Default::default());
                             }
                             Err(e) => { state.set_failed(true); state.set_message(e.into()); }

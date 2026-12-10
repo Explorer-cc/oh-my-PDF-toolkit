@@ -2960,10 +2960,13 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "flate2",
+ "getrandom 0.4.4",
  "image",
+ "natord",
  "pdfium-render",
  "rfd",
  "same-file",
+ "serde_json",
  "slint",
  "slint-build",
  "tempfile",

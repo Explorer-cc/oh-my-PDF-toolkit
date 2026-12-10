@@ -1,10 +1,12 @@
+pub(crate) mod extract_rule;
 pub(crate) mod page_ops;
+pub(crate) mod password;
 pub(crate) mod raster_pdf;
 pub(crate) mod render;
 
 use std::borrow::Cow;
 use std::env;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -53,28 +55,33 @@ fn positive_page(s: &str) -> Option<i32> {
         .filter(|&n| n > 0)
 }
 
+fn page_span(part: &str) -> Result<(usize, usize), &'static str> {
+    let invalid = "页码须为正整数，范围从小到大填写，例如 2,5,8-12";
+    let parse = |s: &str| positive_page(s.trim()).map(|n| n as usize).ok_or(invalid);
+    match part.split_once(['-', '–']) {
+        Some((a, b)) => {
+            let (a, b) = (parse(a)?, parse(b)?);
+            if b < a { Err(invalid) } else { Ok((a, b)) }
+        }
+        None => parse(part).map(|n| (n, n)),
+    }
+}
+
 fn page_range(text: &str) -> Result<Cow<'_, str>, &'static str> {
+    use std::fmt::Write as _;
     let text = text.trim();
     if text.is_empty() {
         return Ok(Cow::Borrowed("1-z"));
     }
-    let invalid = "页码须为正整数，范围从小到大填写，例如 2,5,8-12";
     let mut range = String::with_capacity(text.len());
     for part in text.split([',', '，']) {
-        let mut ends = part.split(['-', '–']);
-        let start = ends.next().unwrap_or_default().trim();
-        let first = positive_page(start).ok_or(invalid)?;
+        let (first, last) = page_span(part)?;
         if !range.is_empty() {
             range.push(',');
         }
-        range.push_str(start.trim_start_matches('0'));
-        if let Some(end) = ends.next() {
-            let end = end.trim();
-            if positive_page(end).ok_or(invalid)? < first || ends.next().is_some() {
-                return Err(invalid);
-            }
-            range.push('-');
-            range.push_str(end.trim_start_matches('0'));
+        write!(range, "{first}").expect("writing to String");
+        if first != last {
+            write!(range, "-{last}").expect("writing to String");
         }
     }
     Ok(Cow::Owned(range))
@@ -82,15 +89,12 @@ fn page_range(text: &str) -> Result<Cow<'_, str>, &'static str> {
 
 /// Expand the same selectors accepted by the structural engine into zero-based indices.
 pub(crate) fn pages(text: &str, count: usize) -> Result<Vec<usize>, String> {
-    let spec = page_range(text)?;
-    if spec == "1-z" {
+    if text.trim().is_empty() {
         return Ok((0..count).collect());
     }
     let mut result = Vec::new();
-    for range in spec.split(',') {
-        let (first, last) = range.split_once('-').unwrap_or((range, range));
-        let parse = |s: &str| s.parse::<usize>().map_err(|_| "无效页码");
-        let (first, last) = (parse(first)?, parse(last)?);
+    for part in text.split([',', '，']) {
+        let (first, last) = page_span(part)?;
         if last > count {
             return Err(format!("文件共 {count} 页，没有第 {last} 页"));
         }
@@ -127,6 +131,7 @@ pub fn merge(inputs: &[MergeInput], output: &Path) -> Result<Option<String>, Str
     let mut command = qpdf_command()?;
     #[cfg(windows)]
     let mut aliases = None;
+    let mut range_files = Vec::new();
     command.args(["--empty", "--pages"]);
     for (index, input) in inputs.iter().enumerate() {
         let path = &input.path;
@@ -138,7 +143,18 @@ pub fn merge(inputs: &[MergeInput], output: &Path) -> Result<Option<String>, Str
         #[cfg(windows)]
         let path = windows_input(path, index, &mut aliases, &mut command)
             .map_err(|e| format!("无法读取输入文件 {}：{e}", input.path.display()))?;
-        command.arg(path).arg(pages.as_ref());
+        command.arg(path);
+        // A short formula can expand past the Windows command-line limit.
+        if pages.len() > 16_384 {
+            let mut file = NamedTempFile::new().map_err(|e| format!("无法创建选页参数文件：{e}"))?;
+            writeln!(file, "{pages}").map_err(|e| format!("无法写入选页参数：{e}"))?;
+            let mut arg = std::ffi::OsString::from("@");
+            arg.push(file.path());
+            command.arg(arg);
+            range_files.push(file);
+        } else {
+            command.arg(pages.as_ref());
+        }
     }
     let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let temp = NamedTempFile::new_in(parent)

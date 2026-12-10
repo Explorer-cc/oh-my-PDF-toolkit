@@ -39,6 +39,10 @@ impl Model for Draft {
     }
 }
 
+fn sort_by_file_name(inputs: &mut [MergeInput]) {
+    inputs.sort_by(|a, b| super::compare_file_names(&a.path, &b.path));
+}
+
 impl Draft {
     fn edit(&self, action: impl FnOnce(&MergeState<'_>) -> bool) {
         let Some(window) = self.window.upgrade() else { return };
@@ -74,6 +78,15 @@ impl Draft {
             self.inputs.borrow_mut().swap(from, to);
             self.notify.row_changed(from);
             self.notify.row_changed(to);
+            true
+        });
+    }
+
+    fn reorder(&self, apply: fn(&mut [MergeInput])) {
+        self.edit(|_| {
+            if self.row_count() < 2 { return false; }
+            apply(&mut self.inputs.borrow_mut());
+            self.notify.reset();
             true
         });
     }
@@ -185,6 +198,14 @@ pub(crate) fn bind(window: &AppWindow) {
         let draft = draft.clone();
         move |from, to| draft.move_row(from, to)
     });
+    state.on_reverse_files({
+        let draft = draft.clone();
+        move || draft.reorder(<[MergeInput]>::reverse)
+    });
+    state.on_sort_files({
+        let draft = draft.clone();
+        move || draft.reorder(sort_by_file_name)
+    });
     state.on_remove_file({
         let draft = draft.clone();
         move |index| draft.remove(index)
@@ -198,4 +219,23 @@ pub(crate) fn bind(window: &AppWindow) {
         move || draft.choose_output()
     });
     state.on_submit(move || draft.submit());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_names_keep_their_page_ranges_and_ignore_parent_directories() {
+        let mut inputs: Vec<_> = [11, 1, 10, 9, 2, 8, 3, 7, 4, 6, 5].into_iter()
+            .map(|n| MergeInput {
+                path: PathBuf::from(format!("{}/{n}.pdf", 12 - n)),
+                pages: n.to_string(),
+            }).collect();
+        sort_by_file_name(&mut inputs);
+        for (row, n) in inputs.iter().zip(1..=11) {
+            assert_eq!(row.path.file_name().unwrap().to_str().unwrap(), format!("{n}.pdf"));
+            assert_eq!(row.pages, n.to_string());
+        }
+    }
 }

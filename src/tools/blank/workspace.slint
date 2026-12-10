@@ -1,4 +1,7 @@
-import { Button, LineEdit, TextEdit } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, SpinBox, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+
+export struct BlankThumb { number: int, bitmap: image }
 
 export global BlankState {
     in property <string> source;
@@ -6,6 +9,16 @@ export global BlankState {
     in property <string> message;
     in property <bool> failed;
     in property <bool> running;
+    in-out property <int> threshold: 250;
+    in property <string> preview-summary;
+    in property <[BlankThumb]> thumbnails;
+    in property <int> sheet;
+    in property <int> sheet-count;
+    in property <int> page-size: 12;
+    callback show-sheet(int, int);
+    in property <bool> can-save;
+    callback preview();
+    callback invalidate();
     callback choose-source();
     callback choose-destination();
     callback submit();
@@ -14,47 +27,80 @@ export global BlankState {
 export component BlankWorkspace inherits Rectangle {
     in property <string> title;
     background: #f7f6f2;
-    VerticalLayout {
-        padding: 24px; spacing: 12px;
-        Text { text: root.title; color: #192e31; font-size: 27px; font-weight: 700; }
-        Text { text: "逐页检测白色面积，按原顺序另存保留页。"; color: #546860; font-size: 14px; }
-        Rectangle {
-            height: 92px; border-radius: 12px; background: #e6efe8;
-            HorizontalLayout {
-                padding: 15px; spacing: 16px;
-                Text { text: "99%"; color: #126d68; font-size: 34px; font-weight: 700; vertical-alignment: center; }
-                VerticalLayout {
-                    alignment: center; spacing: 4px;
-                    Text { text: "白色面积达到此比例时移除"; color: #204c45; font-weight: 600; }
-                    Text { text: "RGB 三个通道均不低于 250 才算白色。只有页码、淡笔迹或少量文字的页面也可能被移除。"; wrap: word-wrap; color: #48655a; font-size: 13px; }
-                }
-            }
+    WorkspaceLayout {
+        padding-bottom: 16px; spacing: 6px;
+        Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
+        Text { text: "先核对要移除的原页码，再将保留页按原顺序另存。原文件不变。"; wrap: word-wrap; color: #546860; font-size: 14px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "源 PDF"; color: #203d38; vertical-alignment: center; }
+            LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: BlankState.source; placeholder-text: "尚未选择文件"; accessible-label: "源 PDF 路径"; }
+            Button { text: "选择文件"; enabled: !BlankState.running; clicked => { BlankState.choose-source(); } }
         }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "白色阈值（RGB）"; color: #203d38; vertical-alignment: center; }
+            SpinBox {
+                minimum: 0; maximum: 255; value: BlankState.threshold;
+                accessible-label: "白色阈值"; enabled: !BlankState.running;
+                edited(n) => { BlankState.threshold = n; BlankState.invalidate(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: "预览空白页"; enabled: !BlankState.running && BlankState.source != ""; clicked => { BlankState.preview(); } }
+        }
+        Text { text: "RGB 三个通道均达到阈值的像素算作白色。白色面积达到 99% 即移除该页。调低阈值可能移除更多页面，包括有淡笔迹或少量文字的页面。"; wrap: word-wrap; color: #546860; font-size: 13px; }
         Rectangle {
-            height: 170px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
+            min-height: 238px; vertical-stretch: 1; border-radius: 12px; background: #e6efe8;
             VerticalLayout {
-                padding: 15px; spacing: 6px;
-                Text { text: "源 PDF"; font-weight: 600; color: #203d38; }
+                padding: 10px; spacing: 4px;
                 HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: BlankState.source; placeholder-text: "尚未选择文件"; accessible-label: "源 PDF 路径"; }
-                    Button { text: "选择文件"; enabled: !BlankState.running; clicked => { BlankState.choose-source(); } }
+                    spacing: 6px;
+                    Text { text: "移除预览"; horizontal-stretch: 1; vertical-alignment: center; color: #204c45; font-weight: 600; font-size: 16px; }
+                    ComboBox {
+                        model: ["每屏 8 页", "每屏 12 页"]; current-index: BlankState.page-size == 8 ? 0 : 1;
+                        accessible-label: "每屏缩略图数"; enabled: !BlankState.running;
+                        selected(value) => { BlankState.show-sheet(0, value == "每屏 8 页" ? 8 : 12); }
+                    }
+                    Button { text: "上一组"; enabled: !BlankState.running && BlankState.sheet > 0; clicked => { BlankState.show-sheet(BlankState.sheet - 1, BlankState.page-size); } }
+                    Text { text: "\{BlankState.sheet-count > 0 ? BlankState.sheet + 1 : 0} / \{BlankState.sheet-count}"; vertical-alignment: center; color: #203d38; }
+                    Button { text: "下一组"; enabled: !BlankState.running && BlankState.sheet + 1 < BlankState.sheet-count; clicked => { BlankState.show-sheet(BlankState.sheet + 1, BlankState.page-size); } }
                 }
-                Text { text: "另存为"; font-weight: 600; color: #203d38; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: BlankState.destination; placeholder-text: "选择新的 PDF 文件名"; accessible-label: "另存为 PDF 路径"; }
-                    Button { text: "选择位置"; enabled: !BlankState.running; clicked => { BlankState.choose-destination(); } }
+                Text { text: BlankState.preview-summary; wrap: word-wrap; color: #203d38; }
+                stage := Rectangle {
+                    vertical-stretch: 1; clip: true;
+                    for thumb[i] in BlankState.thumbnails: Rectangle {
+                        width: stage.width / 4; height: stage.height / (BlankState.page-size == 8 ? 2 : 3);
+                        x: (i - 4 * Math.floor(i / 4)) * self.width; y: Math.floor(i / 4) * self.height;
+                        Image {
+                            x: (parent.width - self.width) / 2; y: 2px;
+                            width: min(parent.width - 8px, 125px); height: min(parent.height - 22px, 130px);
+                            source: thumb.bitmap; image-fit: contain;
+                        }
+                        Text {
+                            y: min(parent.height - 22px, 130px) + 2px; width: parent.width; height: 18px;
+                            text: "原第 " + thumb.number + " 页"; horizontal-alignment: center; color: #203d38; font-size: 12px;
+                        }
+                    }
+                    if BlankState.thumbnails.length == 0: Text {
+                        width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                        text: BlankState.running ? "正在处理…" : BlankState.failed ? "未显示缩略图，请查看操作详情。" : BlankState.preview-summary != "" ? "没有要移除的页面。" : "选择源 PDF 后，点击“预览空白页”查看缩略图。";
+                        color: #48655a;
+                    }
                 }
             }
         }
         HorizontalLayout {
-            height: 38px; spacing: 12px;
-            Text { min-width: 0px; horizontal-stretch: 1; text: BlankState.running ? "正在逐页检测…" : "不覆盖已有文件；全部为空白页时不另存。"; wrap: word-wrap; vertical-alignment: center; font-size: 13px; color: #50645c; }
-            Button { text: "检测并另存"; primary: true; enabled: !BlankState.running && BlankState.source != "" && BlankState.destination != ""; clicked => { BlankState.submit(); } }
+            spacing: 8px;
+            Text { text: "另存为"; color: #203d38; vertical-alignment: center; }
+            LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: BlankState.destination; placeholder-text: "选择新的 PDF 文件名"; accessible-label: "另存为 PDF 路径"; }
+            Button { text: "选择位置"; enabled: !BlankState.running; clicked => { BlankState.choose-destination(); } }
+            Button { text: "按预览另存"; primary: true; enabled: !BlankState.running && BlankState.can-save && BlankState.destination != ""; clicked => { BlankState.submit(); } }
         }
-        if BlankState.message != "": Text { text: BlankState.failed ? "检测失败" : "检测结果"; color: BlankState.failed ? #92392d : #126d68; font-weight: 600; }
-        if BlankState.message != "": TextEdit { height: 84px; text: BlankState.message; read-only: true; wrap: char-wrap; accessible-label: "检测详情"; }
-        Rectangle { vertical-stretch: 1; }
+        if BlankState.message == "": Text { text: BlankState.running ? "正在处理…" : "不覆盖已有文件；全部为空白页时不另存。"; color: #50645c; font-size: 13px; }
+        if BlankState.message != "": HorizontalLayout {
+            spacing: 8px;
+            Text { text: BlankState.failed ? "操作失败" : "操作结果"; color: BlankState.failed ? #92392d : #126d68; font-weight: 600; vertical-alignment: center; }
+            TextEdit { min-width: 0px; horizontal-stretch: 1; height: 42px; text: BlankState.message; read-only: true; wrap: char-wrap; accessible-label: "操作详情"; }
+        }
     }
 }

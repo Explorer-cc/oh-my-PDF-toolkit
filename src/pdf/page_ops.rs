@@ -69,10 +69,15 @@ pub(crate) fn execute(operation: Operation, source: &Path, selector: &str, outpu
             validate(operation, group, count).map_err(|e| format!("第 {} 份：{e}", index + 1))?;
             let target = split_path(source, output, index + 1)?;
             ensure_new(&target, source)?;
-            plan.push((group, target));
+            plan.push((group.to_owned(), target));
         }
     } else {
-        validate(operation, selector, count)?;
+        let selector = if operation == Operation::Extract {
+            super::extract_rule::parse(selector, count)?.range()
+        } else {
+            validate(operation, selector, count)?;
+            selector.to_owned()
+        };
         ensure_new(output, source)?;
         plan.push((selector, output.to_path_buf()));
     }
@@ -84,7 +89,7 @@ pub(crate) fn execute(operation: Operation, source: &Path, selector: &str, outpu
     for (range, target) in plan {
         let folder = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let temp = NamedTempFile::new_in(folder).map_err(|e| format!("无法在 {} 创建文件：{e}", folder.display()))?.into_temp_path();
-        let input = MergeInput { path: source.to_path_buf(), pages: range.into() };
+        let input = MergeInput { path: source.to_path_buf(), pages: range };
         if let Some(warning) = merge(&[input], &temp)? {
             if !warnings.contains(&warning) { warnings.push(warning); }
         }
@@ -157,6 +162,29 @@ mod tests {
         let out = dir.path().join("out.pdf");
         execute(Operation::Extract, &source, "3,1,3", &out).unwrap();
         assert_eq!(labels(&out), ["C", "A", "C"]);
+    }
+
+    #[test]
+    fn extraction_formulas_use_original_page_numbers_and_never_save_empty_output() {
+        let (dir, source) = fixture();
+        for (rule, expected) in [("2n+1", vec!["A", "C"]), ("2n", vec!["B"]), ("!4n+1", vec!["B", "C"])] {
+            let out = dir.path().join(format!("{rule}.pdf"));
+            execute(Operation::Extract, &source, rule, &out).unwrap();
+            assert_eq!(labels(&out), expected);
+        }
+        let empty = dir.path().join("empty.pdf");
+        assert!(execute(Operation::Extract, &source, "!1-3", &empty).is_err());
+        assert!(!empty.exists());
+        assert_eq!(fs::read(source).unwrap(), SOURCE);
+    }
+
+    #[test]
+    fn long_extract_selection_is_not_limited_by_command_line_length() {
+        let (dir, source) = fixture();
+        let output = dir.path().join("long.pdf");
+        let rule = "2,".repeat(16_384) + "3";
+        execute(Operation::Extract, &source, &rule, &output).unwrap();
+        assert_eq!(page_count(&output).unwrap(), 16_385);
     }
 
     #[test]
