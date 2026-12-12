@@ -1,5 +1,6 @@
 /target/
 /.omp/
+/KX/
 
 __pycache__/
 *.pyc

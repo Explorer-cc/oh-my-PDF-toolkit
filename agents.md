@@ -48,3 +48,4 @@
 - 三个平台共用界面和任务代码，按目标系统与架构分别发布。随包提供对应的 qpdf 和必要依赖，不要求用户安装 qpdf 或配置 `PATH`，也不为凑单文件而在启动时解压引擎。
 - PDFium 只在需要像素的任务中加载。打包时在同一目标机运行 `python scripts/bundle_qpdf.py --profile release` 和 `python scripts/bundle_pdfium.py --profile release`。将主程序与 `engine/`、`renderer/` 一起分发；运行时不依赖 Python，也不下载引擎。开发时两条命令都用 `--profile debug`。
 - 发布时附上 qpdf 及随包依赖要求的许可文件。采用 [Slint 桌面免版税许可](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md)，从主菜单可打开“关于”窗口，在其中显示官方 `AboutSlint` 控件。
+- 程序图标只有一份源文件 `assets/app-icon.svg`：在原图基础上把文档内部填白，深色任务栏和标题栏下才看得清外框。窗口图标直接引用它；构建时 `assets/app.rc` 把 `assets/app.ico` 嵌入可执行文件，`.ico` 由同一份 SVG 导出 16 到 256 像素共十档。换图标时两处一起更新。界面内的标识用 `ui/icons/logo.svg`。

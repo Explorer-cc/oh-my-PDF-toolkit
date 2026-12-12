@@ -18,6 +18,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "bac
 tempfile = "3"
 
 [build-dependencies]
+embed-resource = "3.0.12"
 slint-build = "=1.19.1"
 
 [profile.dev]

@@ -25,7 +25,7 @@
 
 ## 从源码运行
 
-在项目根目录执行以下命令。开发机需要 Rust 工具链和 Python 3.9 或更高版本；Python 仅用于准备随程序分发的引擎。
+在项目根目录执行以下命令。开发机需要 Rust 工具链和 Python 3.9 或更高版本；Python 仅用于准备随程序分发的引擎。在 Windows 上构建还需要 Windows SDK 自带的 `rc.exe`，用于把程序图标嵌入可执行文件。
 
 ```sh
 python scripts/bundle_qpdf.py --profile debug

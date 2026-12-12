@@ -55,6 +55,7 @@ component ToolTile inherits Rectangle {
 export component AppWindow inherits Window {
     private property <string> product-name: "oh my PDF toolkit";
     title: root.product-name;
+    icon: @image-url("../assets/app-icon.svg");
     min-width: 850px; min-height: 650px;
     preferred-width: 1024px; preferred-height: 720px;
     background: #f7f6f2;
@@ -74,7 +75,11 @@ export component AppWindow inherits Window {
                 x: 0px;
                 padding-left: 12px; padding-right: 12px; padding-top: 20px; padding-bottom: 12px; spacing: 5px;
                 Text { text: root.product-name; height: 26px; color: #126d68; font-size: 17px; font-weight: 700; }
-                Text { text: "文档工作台"; height: 38px; color: #192e31; font-size: 23px; font-weight: 700; }
+                HorizontalLayout {
+                    height: 38px; spacing: 10px;
+                    Image { source: @image-url("icons/logo.svg"); width: 32px; image-fit: contain; }
+                    Text { text: "文档工作台"; color: #192e31; font-size: 23px; font-weight: 700; vertical-alignment: center; }
+                }
                 Rectangle { height: 20px; }
                 Text { text: "工作区"; height: 24px; color: #546860; font-size: 13px; }
                 for card in root.tools: ToolTile {
@@ -108,7 +113,11 @@ export component AppWindow inherits Window {
             border-radius: 16px; background: #ffffff;
             VerticalLayout {
                 padding: 20px; spacing: 10px;
-                Text { text: "关于 " + root.product-name; color: #192e31; font-size: 20px; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Image { source: @image-url("icons/logo.svg"); width: 32px; height: 32px; image-fit: contain; }
+                    Text { text: "关于 " + root.product-name; color: #192e31; font-size: 20px; font-weight: 700; vertical-alignment: center; }
+                }
                 AboutSlint { }
                 Button { text: "关闭"; clicked => { root.showing-about = false; } }
             }

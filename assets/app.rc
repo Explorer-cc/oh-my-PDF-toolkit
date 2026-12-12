@@ -1,0 +1,2 @@
+// Path is relative to the crate root: rc.exe inherits the build script's working directory.
+1 ICON "assets/app.ico"
