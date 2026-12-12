@@ -1,0 +1,118 @@
+import { ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Action, PathSection, Section } from "../page_tools/workspace.slint";
+
+export struct WidthPreview { valid: bool, target: string, changes: string }
+
+export global WidthState {
+    in property <string> source;
+    in property <string> output;
+    in property <string> details;
+    in property <bool> running;
+    in-out property <int> mode: 0;
+    in-out property <string> millimeters: "210";
+    in-out property <bool> failed;
+    in-out property <string> message;
+    callback pick-source();
+    callback pick-output();
+    callback submit();
+    pure callback preview(int, string) -> WidthPreview;
+}
+
+export component WidthWorkspace inherits Rectangle {
+    in property <string> title;
+    background: #f7f6f2;
+    private property <bool> ready: WidthState.details != "";
+    private property <WidthPreview> plan: root.ready ? WidthState.preview(WidthState.mode, WidthState.millimeters)
+        : { valid: false, target: "", changes: "选择 PDF 后可查看页宽和预计缩放的页数。" };
+    function changed-settings() {
+        if (root.ready) { WidthState.message = ""; }
+    }
+
+    WorkspaceLayout {
+        padding-bottom: 16px;
+        spacing: root.height < 680px ? 8px : 14px;
+        VerticalLayout {
+            spacing: 4px; vertical-stretch: 0;
+            Text { text: root.title; font-size: 28px; font-weight: 700; color: #192e31; }
+            Text { text: "将整份 PDF 调整到相同页宽，页高随原比例变化。"; font-size: 14px; color: #52655f; }
+        }
+        PathSection {
+            number: "01"; caption: "源文件"; label: "选择文件";
+            placeholder: "尚未选择 PDF"; path: WidthState.source;
+            note: WidthState.details; busy: WidthState.running;
+            choose => { WidthState.pick-source(); }
+        }
+        Section {
+            height: 152px;
+            VerticalLayout {
+                padding: 14px; spacing: 9px;
+                HorizontalLayout {
+                    height: 24px; spacing: 10px;
+                    Text { text: "02"; font-weight: 700; font-size: 13px; color: #26746a; vertical-alignment: center; }
+                    Text { text: "目标宽度"; font-size: 17px; font-weight: 700; color: #192e31; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: root.plan.target; color: #126d68; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                }
+                HorizontalLayout {
+                    height: 36px; spacing: 10px;
+                    ComboBox {
+                        width: 168px; enabled: !WidthState.running;
+                        accessible-label: "目标宽度";
+                        model: ["按最宽页", "按最窄页", "自定义宽度"];
+                        current-index <=> WidthState.mode;
+                        selected(_) => { root.changed-settings(); }
+                    }
+                    if WidthState.mode == 2: LineEdit {
+                        width: 104px; enabled: !WidthState.running;
+                        accessible-label: "自定义页宽（毫米）";
+                        text <=> WidthState.millimeters;
+                        edited(_) => { root.changed-settings(); }
+                    }
+                    Text {
+                        min-width: 0px; horizontal-stretch: 1; vertical-alignment: center;
+                        text: WidthState.mode == 0 ? "只放大较窄的页面。"
+                            : WidthState.mode == 1 ? "只缩小较宽的页面。" : "毫米（A4 短边为 210 毫米）";
+                        font-size: 13px; color: #52655f;
+                    }
+                }
+                Rectangle {
+                    background: root.ready && !root.plan.valid ? #fbeee8 : #edf5f1; border-radius: 7px;
+                    Text {
+                        x: 12px; width: parent.width - 24px; vertical-alignment: center;
+                        text: root.plan.changes; font-size: 14px;
+                        color: root.ready && !root.plan.valid ? #963e2c : #245e53;
+                    }
+                }
+            }
+        }
+        PathSection {
+            number: "03"; caption: "输出文件"; label: "选择位置";
+            placeholder: "尚未选择新文件名"; path: WidthState.output; busy: WidthState.running;
+            choose => { WidthState.pick-output(); }
+        }
+        HorizontalLayout {
+            height: 40px; spacing: 12px;
+            Text {
+                min-width: 0px; horizontal-stretch: 1; color: #52655f; font-size: 13px;
+                vertical-alignment: center; wrap: word-wrap;
+                text: "按原页序另存为新文件，不覆盖已有文件。";
+            }
+            Action {
+                width: 136px; primary: true;
+                label: WidthState.running ? "处理中…" : "统一并保存";
+                enabled: !WidthState.running && root.plan.valid && WidthState.output != "";
+                invoked => { WidthState.submit(); }
+            }
+        }
+        if WidthState.message != "": HorizontalLayout {
+            min-height: 50px; max-height: 100px; spacing: 8px;
+            Rectangle { width: 4px; border-radius: 2px; background: WidthState.failed ? #aa4c3b : #126d68; }
+            TextEdit {
+                read-only: true; text: WidthState.message; wrap: char-wrap; font-size: 13px;
+                accessible-label: WidthState.failed ? "失败原因" : "任务结果";
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

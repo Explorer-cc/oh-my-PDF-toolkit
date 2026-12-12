@@ -1,5 +1,5 @@
 use std::{
-    fs::{self, File},
+    fs,
     io::{self, Write},
     path::Path,
     process::{Command, Output, Stdio},
@@ -100,20 +100,7 @@ pub(crate) fn execute(op: Operation, source: &Path, output: &Path, password: &st
         Err(e) => return Err(format!("无法检查输出位置：{e}")),
     }
 
-    // Inspect and transform exactly the same bytes, even if another app replaces the
-    // selected path between processes. An ASCII relative name also works on Windows
-    // when the source or temporary directory contains unpaired UTF-16 surrogates.
-    let mut builder = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let directory = builder.prefix("pdf-password-").tempdir().map_err(|e| format!("无法创建临时目录：{e}"))?;
-    let mut input = File::open(source).map_err(|e| format!("无法打开输入文件：{e}"))?;
-    let mut snapshot = File::create_new(directory.path().join("source.pdf")).map_err(|e| format!("无法创建临时文件：{e}"))?;
-    io::copy(&mut input, &mut snapshot).map_err(|e| format!("无法读取输入文件：{e}"))?;
-    drop(snapshot);
+    let directory = super::source_snapshot(source)?;
     let options = match op {
         Operation::Add => String::new(),
         Operation::Remove => format!("--password={password}\n"),

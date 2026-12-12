@@ -1,7 +1,7 @@
 import { LineEdit, TextEdit } from "std-widgets.slint";
 import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
 
-component Action inherits FocusScope {
+export component Action inherits FocusScope {
     in property <string> label;
     in property <bool> primary;
     callback invoked();
@@ -25,11 +25,11 @@ component Action inherits FocusScope {
     hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.focus(); root.invoked(); } }
 }
 
-component Section inherits Rectangle {
+export component Section inherits Rectangle {
     background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
 }
 
-component PathSection inherits Section {
+export component PathSection inherits Section {
     in property <string> number;
     in property <string> caption;
     in property <string> path;

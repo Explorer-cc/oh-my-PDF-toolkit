@@ -2973,6 +2973,7 @@ name = "oh-my-pdf-toolkit"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "base64",
  "embed-resource",
  "flate2",
  "getrandom 0.4.4",

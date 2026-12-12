@@ -26,7 +26,7 @@ pub(crate) fn page_count(source: &Path) -> Result<usize, String> {
         .ok_or_else(|| "PDF 中没有可处理的页面".into())
 }
 
-fn ensure_new(path: &Path, source: &Path) -> Result<(), String> {
+pub(super) fn ensure_new(path: &Path, source: &Path) -> Result<(), String> {
     protect_output(path, [source])?;
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),

@@ -12,6 +12,8 @@ import { PasswordWorkspace } from "../src/tools/password/workspace.slint";
 export { PasswordState } from "../src/tools/password/workspace.slint";
 import { OfficeWorkspace } from "../src/tools/office/workspace.slint";
 export { OfficeState } from "../src/tools/office/workspace.slint";
+import { WidthWorkspace } from "../src/tools/width/workspace.slint";
+export { WidthState, WidthPreview } from "../src/tools/width/workspace.slint";
 export { SplitState } from "../src/tools/split/workspace.slint";
 export { ExtractState, RulePreview } from "../src/tools/extract/workspace.slint";
 export { ReorderState } from "../src/tools/reorder/workspace.slint";
@@ -31,6 +33,7 @@ export global Glyphs {
     out property <image> export-images: @image-url("icons/export_images.svg");
     out property <image> password: @image-url("icons/password.svg");
     out property <image> office: @image-url("icons/office.svg");
+    out property <image> width: @image-url("icons/width.svg");
 }
 export struct ToolCard { key: string, title: string, icon: image }
 
@@ -38,7 +41,8 @@ component ToolTile inherits Rectangle {
     in property <ToolCard> card;
     in property <bool> selected;
     callback activate();
-    height: 50px;
+    min-height: 36px; preferred-height: 50px; max-height: 50px;
+    vertical-stretch: 1;
     border-radius: 10px;
     background: selected ? #d8ebe4 : input.has-hover ? #e6ece7 : transparent;
     accessible-role: button;
@@ -70,9 +74,6 @@ export component AppWindow inherits Window {
         Rectangle {
             width: 184px; background: #edf1eb;
             VerticalLayout {
-                // Tile heights follow the window. Fixing x keeps this list from
-                // feeding its own minimum height back into the window's size.
-                x: 0px;
                 padding-left: 12px; padding-right: 12px; padding-top: 20px; padding-bottom: 12px; spacing: 5px;
                 Text { text: root.product-name; height: 26px; color: #126d68; font-size: 17px; font-weight: 700; }
                 HorizontalLayout {
@@ -83,7 +84,6 @@ export component AppWindow inherits Window {
                 Rectangle { height: 20px; }
                 Text { text: "工作区"; height: 24px; color: #546860; font-size: 13px; }
                 for card in root.tools: ToolTile {
-                    height: root.height < 700px ? 42px : 50px;
                     card: card;
                     selected: root.active-tool.key == card.key;
                     activate => { root.active-tool = card; root.showing-about = false; }
@@ -103,6 +103,7 @@ export component AppWindow inherits Window {
             if root.active-tool.key == "export_images": ExportImagesWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "password": PasswordWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "office": OfficeWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "width": WidthWorkspace { title: root.active-tool.title; }
         }
     }
     if root.showing-about: Rectangle {

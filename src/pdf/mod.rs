@@ -3,6 +3,7 @@ pub(crate) mod page_ops;
 pub(crate) mod password;
 pub(crate) mod raster_pdf;
 pub(crate) mod render;
+pub(crate) mod width;
 
 use std::borrow::Cow;
 use std::env;
@@ -45,6 +46,25 @@ fn qpdf_command() -> Result<Command, String> {
         command
     };
     Ok(command)
+}
+
+fn source_snapshot(source: &Path) -> Result<tempfile::TempDir, String> {
+    use std::{fs::File, io};
+    // Inspect and transform exactly the same bytes, even if another app replaces the
+    // selected path between processes. An ASCII relative name also works on Windows
+    // when the source or temporary directory contains unpaired UTF-16 surrogates.
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let directory = builder.prefix("pdf-toolkit-").tempdir().map_err(|e| format!("无法创建临时目录：{e}"))?;
+    let mut input = File::open(source).map_err(|e| format!("无法打开输入文件：{e}"))?;
+    let mut snapshot = File::create_new(directory.path().join("source.pdf")).map_err(|e| format!("无法创建临时文件：{e}"))?;
+    io::copy(&mut input, &mut snapshot).map_err(|e| format!("无法读取输入文件：{e}"))?;
+    drop(snapshot);
+    Ok(directory)
 }
 
 fn positive_page(s: &str) -> Option<i32> {
