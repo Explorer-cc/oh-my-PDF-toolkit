@@ -10,7 +10,9 @@ mod export_images;
 mod password;
 mod office;
 mod width;
+mod pdf_batch;
 mod outline;
+mod flatten;
 
 use crate::{AppWindow, Glyphs, ToolCard};
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
@@ -42,6 +44,7 @@ const TOOLS: &[Tool] = &[
     Tool { key: "office", title: "Office 转 PDF", icon: |g| g.get_office(), bind: office::bind },
     Tool { key: "width", title: "统一页宽", icon: |g| g.get_width(), bind: width::bind },
     Tool { key: "outline", title: "PDF 转曲", icon: |g| g.get_outline(), bind: outline::bind },
+    Tool { key: "flatten", title: "PDF 扁平化", icon: |g| g.get_flatten(), bind: flatten::bind },
 ];
 
 pub(crate) fn install(window: &AppWindow) {

@@ -16,6 +16,9 @@ import { WidthWorkspace } from "../src/tools/width/workspace.slint";
 export { WidthState, WidthPreview } from "../src/tools/width/workspace.slint";
 import { OutlineWorkspace } from "../src/tools/outline/workspace.slint";
 export { OutlineState } from "../src/tools/outline/workspace.slint";
+import { FlattenWorkspace } from "../src/tools/flatten/workspace.slint";
+export { FlattenState } from "../src/tools/flatten/workspace.slint";
+export { PdfBatchStatus } from "../src/tools/pdf_batch/workspace.slint";
 export { SplitState } from "../src/tools/split/workspace.slint";
 export { ExtractState, RulePreview } from "../src/tools/extract/workspace.slint";
 export { ReorderState } from "../src/tools/reorder/workspace.slint";
@@ -37,6 +40,7 @@ export global Glyphs {
     out property <image> office: @image-url("icons/office.svg");
     out property <image> width: @image-url("icons/width.svg");
     out property <image> outline: @image-url("icons/outline.svg");
+    out property <image> flatten: @image-url("icons/flatten.svg");
 }
 export struct ToolCard { key: string, title: string, icon: image }
 
@@ -44,7 +48,7 @@ component ToolTile inherits Rectangle {
     in property <ToolCard> card;
     in property <bool> selected;
     callback activate();
-    min-height: 36px; preferred-height: 50px; max-height: 50px;
+    min-height: 34px; preferred-height: 50px; max-height: 50px;
     vertical-stretch: 1;
     border-radius: 10px;
     background: selected ? #d8ebe4 : input.has-hover ? #e6ece7 : transparent;
@@ -108,6 +112,7 @@ export component AppWindow inherits Window {
             if root.active-tool.key == "office": OfficeWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "width": WidthWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "outline": OutlineWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "flatten": FlattenWorkspace { title: root.active-tool.title; }
         }
     }
     if root.showing-about: Rectangle {

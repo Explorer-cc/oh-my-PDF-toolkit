@@ -10,7 +10,7 @@ fn text_becomes_painted_paths_not_images_or_empty_pages() {
     let dir = tempdir().unwrap();
     let source = dir.path().join("样张 100%.pdf");
     fs::write(&source, LABELS).unwrap();
-    let (output, warning) = convert(&source, dir.path()).unwrap();
+    let (output, warning) = convert(Operation::Outline, &source, dir.path()).unwrap();
     assert_eq!(output, dir.path().join("样张 100%_转曲.pdf"));
     assert_eq!(warning, None);
     assert_eq!(fs::read(&source).unwrap(), LABELS);
@@ -49,14 +49,18 @@ fn rejects_invalid_and_encrypted_files_without_leaving_output() {
         (b"%PDF-1.7\ntruncated", "损坏"),
     ] {
         fs::write(&source, invalid).unwrap();
-        let error = convert(&source, dir.path()).unwrap_err();
-        assert!(error.contains(reason) && !error.contains("source.pdf"), "{error}");
+        for op in [Operation::Outline, Operation::Flatten] {
+            let error = convert(op, &source, dir.path()).unwrap_err();
+            assert!(error.contains(reason) && !error.contains("source.pdf"), "{error}");
+        }
         assert_eq!(fs::read(&source).unwrap(), invalid);
     }
     fs::write(&source, LABELS).unwrap();
     password::execute(password::Operation::Add, &source, &locked, "known password").unwrap();
     let before = fs::read(&locked).unwrap();
-    assert!(convert(&locked, dir.path()).unwrap_err().contains("密码"));
+    for op in [Operation::Outline, Operation::Flatten] {
+        assert!(convert(op, &locked, dir.path()).unwrap_err().contains("密码"));
+    }
     assert_eq!(fs::read(locked).unwrap(), before);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }

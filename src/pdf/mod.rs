@@ -1,5 +1,5 @@
 pub(crate) mod extract_rule;
-pub(crate) mod outline;
+pub(crate) mod ghostscript;
 pub(crate) mod page_ops;
 pub(crate) mod password;
 pub(crate) mod raster_pdf;
