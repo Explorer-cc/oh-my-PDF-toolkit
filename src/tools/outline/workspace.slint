@@ -1,0 +1,119 @@
+import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Action, EmptyFileList, FileRowAction } from "../../../ui/file-list-actions.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+
+export global OutlineState {
+    in property <[string]> files;
+    in property <string> directory;
+    in property <bool> running;
+    in property <bool> failed;
+    in property <bool> warned;
+    in property <string> message;
+    in property <string> details;
+    out property <bool> can-start: !running && files.length > 0;
+    callback add-files();
+    callback remove-file(int);
+    callback clear-files();
+    callback choose-directory();
+    callback reset-directory();
+    callback start();
+}
+
+export component OutlineWorkspace inherits Rectangle {
+    in property <string> title;
+    private property <bool> empty: OutlineState.files.length == 0;
+    background: #f7f6f2;
+    WorkspaceLayout {
+        spacing: 12px; padding-bottom: 18px;
+        VerticalLayout {
+            vertical-stretch: 0; spacing: 3px;
+            Text { text: root.title; font-size: 28px; font-weight: 700; color: #192e31; }
+            Text {
+                text: "将文字转为矢量轮廓，转曲后无法搜索或复制这些文字。扫描图像仍是图片。未嵌入的字体可能被替换，请核对字形。";
+                wrap: word-wrap; color: #52655f; font-size: 14px;
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1; min-height: 165px;
+            border-radius: 12px; border-width: 1px; border-color: #d7ded6; background: #fefefc;
+            VerticalLayout {
+                padding: 14px; spacing: 8px;
+                HorizontalLayout {
+                    height: 38px; spacing: 10px;
+                    Text { text: "源文件"; color: #192e31; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: "共 \{OutlineState.files.length} 个"; color: #52655f; font-size: 13px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    if !root.empty: Action {
+                        width: 72px; label: "清空"; enabled: !OutlineState.running;
+                        invoked => { OutlineState.clear-files(); }
+                    }
+                    if !root.empty: Action {
+                        width: 100px; label: "继续添加"; enabled: !OutlineState.running;
+                        invoked => { OutlineState.add-files(); }
+                    }
+                }
+                Rectangle { height: 1px; background: #d7ded6; }
+                Rectangle {
+                    clip: true; vertical-stretch: 1; min-height: 65px; border-radius: 6px;
+                    background: root.empty ? #f2f5ef : #fefefc;
+                    if root.empty: EmptyFileList {
+                        label: "添加 PDF"; hint: "可一次选择多个 PDF 文件"; running: OutlineState.running;
+                        add => { OutlineState.add-files(); }
+                    }
+                    if !root.empty: ListView {
+                        for file[i] in OutlineState.files: Rectangle {
+                            width: parent.width; height: 42px; background: mod(i, 2) == 0 ? #f5f7f2 : #fefefc;
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 6px; spacing: 8px;
+                                Text {
+                                    text: file; min-width: 0px; horizontal-stretch: 1; vertical-alignment: center;
+                                    overflow: elide; color: #29463c; font-size: 13px;
+                                }
+                                FileRowAction {
+                                    label: "移除"; accessible-label: "移除：" + file; enabled: !OutlineState.running;
+                                    invoked => { OutlineState.remove-file(i); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            vertical-stretch: 0; spacing: 6px;
+            Text { text: "PDF 保存目录"; font-weight: 600; color: #203d38; }
+            HorizontalLayout {
+                height: 38px; spacing: 10px;
+                LineEdit {
+                    min-width: 0px; horizontal-stretch: 1; read-only: true; accessible-label: "PDF 保存目录";
+                    text: OutlineState.directory == "" ? "各源文件所在目录" : OutlineState.directory;
+                }
+                Action {
+                    width: 112px; label: "选择目录…"; enabled: !OutlineState.running;
+                    invoked => { OutlineState.choose-directory(); }
+                }
+                Action {
+                    width: 100px; label: "恢复默认"; enabled: !OutlineState.running && OutlineState.directory != "";
+                    invoked => { OutlineState.reset-directory(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 44px; spacing: 10px;
+            Text {
+                min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; font-size: 13px;
+                color: OutlineState.failed ? #92392d : OutlineState.warned ? #865317 : #365c50;
+                text: OutlineState.running ? "正在逐个转曲，共 \{OutlineState.files.length} 个 PDF…"
+                    : OutlineState.message != "" ? OutlineState.message : "另存为“原文件名_转曲.pdf”，重名时自动添加序号。";
+            }
+            Action {
+                width: 120px; label: "开始转曲"; primary: true; enabled: OutlineState.can-start;
+                invoked => { OutlineState.start(); }
+            }
+        }
+        if OutlineState.details != "": TextEdit {
+            height: 104px; text: OutlineState.details; read-only: true; wrap: char-wrap; font-size: 13px;
+            accessible-label: "转曲结果与保存路径";
+        }
+    }
+}

@@ -14,6 +14,8 @@ import { OfficeWorkspace } from "../src/tools/office/workspace.slint";
 export { OfficeState } from "../src/tools/office/workspace.slint";
 import { WidthWorkspace } from "../src/tools/width/workspace.slint";
 export { WidthState, WidthPreview } from "../src/tools/width/workspace.slint";
+import { OutlineWorkspace } from "../src/tools/outline/workspace.slint";
+export { OutlineState } from "../src/tools/outline/workspace.slint";
 export { SplitState } from "../src/tools/split/workspace.slint";
 export { ExtractState, RulePreview } from "../src/tools/extract/workspace.slint";
 export { ReorderState } from "../src/tools/reorder/workspace.slint";
@@ -34,6 +36,7 @@ export global Glyphs {
     out property <image> password: @image-url("icons/password.svg");
     out property <image> office: @image-url("icons/office.svg");
     out property <image> width: @image-url("icons/width.svg");
+    out property <image> outline: @image-url("icons/outline.svg");
 }
 export struct ToolCard { key: string, title: string, icon: image }
 
@@ -74,14 +77,14 @@ export component AppWindow inherits Window {
         Rectangle {
             width: 184px; background: #edf1eb;
             VerticalLayout {
-                padding-left: 12px; padding-right: 12px; padding-top: 20px; padding-bottom: 12px; spacing: 5px;
+                padding-left: 12px; padding-right: 12px; padding-top: 14px; padding-bottom: 8px; spacing: 4px;
                 Text { text: root.product-name; height: 26px; color: #126d68; font-size: 17px; font-weight: 700; }
                 HorizontalLayout {
                     height: 38px; spacing: 10px;
                     Image { source: @image-url("icons/logo.svg"); width: 32px; image-fit: contain; }
                     Text { text: "文档工作台"; color: #192e31; font-size: 23px; font-weight: 700; vertical-alignment: center; }
                 }
-                Rectangle { height: 20px; }
+                Rectangle { min-height: 6px; preferred-height: 18px; max-height: 18px; }
                 Text { text: "工作区"; height: 24px; color: #546860; font-size: 13px; }
                 for card in root.tools: ToolTile {
                     card: card;
@@ -104,13 +107,14 @@ export component AppWindow inherits Window {
             if root.active-tool.key == "password": PasswordWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "office": OfficeWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "width": WidthWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "outline": OutlineWorkspace { title: root.active-tool.title; }
         }
     }
     if root.showing-about: Rectangle {
         background: #17322d60;
         TouchArea { clicked => { root.showing-about = false; } }
         Rectangle {
-            width: 356px; height: 246px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 368px; height: 300px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             border-radius: 16px; background: #ffffff;
             VerticalLayout {
                 padding: 20px; spacing: 10px;
@@ -120,6 +124,10 @@ export component AppWindow inherits Window {
                     Text { text: "关于 " + root.product-name; color: #192e31; font-size: 20px; font-weight: 700; vertical-alignment: center; }
                 }
                 AboutSlint { }
+                Text {
+                    text: "本工具和 Ghostscript 采用 GNU AGPL v3。\n可按许可修改和再分发，不提供担保。详见 LICENSE。";
+                    color: #465c54; font-size: 13px; horizontal-alignment: center;
+                }
                 Button { text: "关闭"; clicked => { root.showing-about = false; } }
             }
         }

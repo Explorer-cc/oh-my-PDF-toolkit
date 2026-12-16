@@ -1,4 +1,5 @@
 pub(crate) mod extract_rule;
+pub(crate) mod outline;
 pub(crate) mod page_ops;
 pub(crate) mod password;
 pub(crate) mod raster_pdf;
@@ -36,7 +37,11 @@ fn application_dir() -> Result<PathBuf, String> {
 
 fn qpdf_command() -> Result<Command, String> {
     let binary = if cfg!(windows) { "qpdf.exe" } else { "qpdf" };
-    let command = Command::new(application_dir()?.join("engine").join("bin").join(binary));
+    bundled_command("engine", binary)
+}
+
+fn bundled_command(folder: &str, binary: &str) -> Result<Command, String> {
+    let command = Command::new(application_dir()?.join(folder).join("bin").join(binary));
     #[cfg(windows)]
     let command = {
         use std::os::windows::process::CommandExt;

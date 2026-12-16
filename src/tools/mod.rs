@@ -10,6 +10,7 @@ mod export_images;
 mod password;
 mod office;
 mod width;
+mod outline;
 
 use crate::{AppWindow, Glyphs, ToolCard};
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
@@ -40,6 +41,7 @@ const TOOLS: &[Tool] = &[
     Tool { key: "password", title: "PDF 密码", icon: |g| g.get_password(), bind: password::bind },
     Tool { key: "office", title: "Office 转 PDF", icon: |g| g.get_office(), bind: office::bind },
     Tool { key: "width", title: "统一页宽", icon: |g| g.get_width(), bind: width::bind },
+    Tool { key: "outline", title: "PDF 转曲", icon: |g| g.get_outline(), bind: outline::bind },
 ];
 
 pub(crate) fn install(window: &AppWindow) {
