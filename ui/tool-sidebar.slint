@@ -3,6 +3,63 @@ import { LineEdit, ScrollView } from "std-widgets.slint";
 export struct ToolCard { key: string, title: string, icon: image, group-key: string }
 export struct ToolGroup { key: string, title: string, cards: [ToolCard] }
 
+export component SidebarSplitter inherits FocusScope {
+    in property <length> available-width;
+    private property <length> minimum: 168px;
+    private property <length> default-width: 184px;
+    // Preserve the workspace width used at the original 850px window minimum.
+    private property <length> maximum: max(root.minimum, min(320px, root.available-width - 666px));
+    private property <length> requested: root.default-width;
+    out property <length> sidebar-width: min(root.requested, root.maximum);
+    width: 10px;
+
+    function resize-to(value: length) {
+        root.requested = clamp(value, root.minimum, root.maximum);
+    }
+    accessible-role: slider;
+    accessible-label: "侧栏宽度";
+    accessible-orientation: horizontal;
+    accessible-value: root.sidebar-width / 1px;
+    accessible-value-minimum: root.minimum / 1px;
+    accessible-value-maximum: root.maximum / 1px;
+    accessible-value-step: 8;
+    accessible-action-increment => { root.resize-to(root.sidebar-width + 8px); }
+    accessible-action-decrement => { root.resize-to(root.sidebar-width - 8px); }
+    accessible-action-set-value(v) => { if v.is-float() { root.resize-to(v.to-float() * 1px); } }
+    key-pressed(e) => {
+        if e.text == Key.LeftArrow { root.resize-to(root.sidebar-width - 8px); }
+        else if e.text == Key.RightArrow { root.resize-to(root.sidebar-width + 8px); }
+        else if e.text == Key.Home { root.resize-to(root.minimum); }
+        else if e.text == Key.End { root.resize-to(root.maximum); }
+        else if e.text == Key.Return { root.requested = root.default-width; }
+        else { return reject; }
+        return accept;
+    }
+    Rectangle {
+        width: 1px; height: parent.height; x: 4px;
+        background: drag.pressed ? #126d68 : drag.has-hover ? #76aba0 : #dce4dc;
+    }
+    Rectangle {
+        width: 4px; height: 36px; border-radius: 2px;
+        background: drag.pressed || drag.has-hover || root.has-focus ? #126d68 : #afc4ba;
+    }
+    drag := TouchArea {
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.focus();
+            }
+        }
+        moved => {
+            if self.pressed {
+                // The hit area moves with the divider. Preserve the original grab offset.
+                root.resize-to(root.sidebar-width + self.mouse-x - self.pressed-x);
+            }
+        }
+        double-clicked => { root.requested = root.default-width; }
+    }
+}
+
 component NavButton inherits FocusScope {
     in property <string> label;
     in property <bool> highlighted;
@@ -54,11 +111,12 @@ component Category inherits Rectangle {
         label: root.group.title + (root.expanded ? "，已展开" : "，已收起");
         invoke => { root.toggle(); }
         HorizontalLayout {
-            padding-left: 7px; padding-right: 9px; spacing: 6px;
+            padding-left: 7px; padding-right: 7px; spacing: root.width < 164px ? 3px : 6px;
             Text {
                 text: root.group.title;
                 font-weight: 600; font-size: 14px; vertical-alignment: center;
                 color: root.expanded ? #126d68 : #25413c; horizontal-stretch: 1;
+                min-width: 0px; overflow: elide;
             }
             if !root.expanded && root.group.key == root.current.group-key: Rectangle {
                 width: 6px; height: 6px; border-radius: 3px; background: #126d68;
@@ -98,9 +156,10 @@ export component ToolSidebar inherits Rectangle {
     in-out property <string> query;
     in property <[ToolCard]> matches;
     callback select-tool(ToolCard);
-    width: 184px; background: #edf1eb;
+    background: #edf1eb;
     VerticalLayout {
-        padding-left: 10px; padding-right: 10px; padding-top: 13px; padding-bottom: 8px;
+        padding-left: root.width < 184px ? 7px : 10px;
+        padding-right: self.padding-left; padding-top: 13px; padding-bottom: 8px;
         spacing: 9px;
         HorizontalLayout {
             height: 43px; padding-left: 3px; spacing: 9px;

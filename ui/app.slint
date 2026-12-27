@@ -35,7 +35,7 @@ export { DeleteState } from "../src/tools/delete/workspace.slint";
 import { InsertWorkspace } from "../src/tools/insert/workspace.slint";
 export { InsertState } from "../src/tools/insert/workspace.slint";
 import { AboutDialog } from "about-dialog.slint";
-import { ToolSidebar, ToolGroup, ToolCard } from "tool-sidebar.slint";
+import { ToolSidebar, ToolGroup, ToolCard, SidebarSplitter } from "tool-sidebar.slint";
 export { ToolGroup, ToolCard } from "tool-sidebar.slint";
 import { MergeWorkspace } from "../src/tools/merge/workspace.slint";
 export { MergeState, MergeRow } from "../src/tools/merge/workspace.slint";
@@ -113,10 +113,13 @@ export component AppWindow inherits Window {
     in-out property <string> tool-query;
     pure callback find-tools(string) -> [ToolCard];
     in-out property <ToolCard> active-tool;
+    out property <length> sidebar-width: splitter.sidebar-width;
     private property <bool> showing-about: false;
 
     HorizontalLayout {
+        x: 0px; y: 0px; width: root.width; height: root.height;
         ToolSidebar {
+            width: root.sidebar-width;
             product-name: root.product-name;
             app-version: root.app-version;
             show-about => { root.showing-about = true; }
@@ -165,6 +168,11 @@ export component AppWindow inherits Window {
             if root.active-tool.key == "numbering": NumberingWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "stamp": StampWorkspace { title: root.active-tool.title; }
         }
+    }
+    splitter := SidebarSplitter {
+        available-width: root.width;
+        x: root.sidebar-width - self.width / 2;
+        y: 0px; height: root.height;
     }
     if root.showing-about: AboutDialog {
         product-name: root.product-name;

@@ -160,7 +160,7 @@ impl Harness {
                     && size.height > 0.
                     && seen.insert((pos.x as i32, pos.y as i32, label.to_string()))
                 {
-                    if pos.x >= 184.
+                    if pos.x >= self.ui.get_sidebar_width()
                         && matches!(
                             e.accessible_role(),
                             Some(
@@ -186,7 +186,9 @@ impl Harness {
         let elements = self.entries();
         let pick = elements
             .iter()
-            .filter(|(s, e)| s == label && (e.absolute_position().x < 184.) == nav)
+            .filter(|(s, e)| {
+                s == label && (e.absolute_position().x < self.ui.get_sidebar_width()) == nav
+            })
             .nth(n);
         if let Some((_, e)) = pick {
             if e.accessible_enabled() != Some(false) {
@@ -218,12 +220,14 @@ impl Harness {
         self.wait();
         self.entries()
             .iter()
-            .any(|(s, e)| s == label && e.absolute_position().x >= 184.)
+            .any(|(s, e)| s == label && e.absolute_position().x >= self.ui.get_sidebar_width())
     }
     pub fn enabled(&self, label: &str) -> bool {
         self.wait();
         self.entries().iter().any(|(s, e)| {
-            s == label && e.absolute_position().x >= 184. && e.accessible_enabled() != Some(false)
+            s == label
+                && e.absolute_position().x >= self.ui.get_sidebar_width()
+                && e.accessible_enabled() != Some(false)
         })
     }
     fn point(el: &Element, relative: (f32, f32)) -> (f32, f32) {
@@ -263,7 +267,7 @@ impl Harness {
         self.ui.root_element().visit_descendants::<()>(|item| {
             let p = item.absolute_position();
             if item.accessible_role() == Some(role)
-                && p.x >= 184.
+                && p.x >= self.ui.get_sidebar_width()
                 && item.accessible_enabled() != Some(false)
                 && item.size().width > 0.
             {

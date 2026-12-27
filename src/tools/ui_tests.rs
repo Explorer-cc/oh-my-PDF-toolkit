@@ -16,6 +16,130 @@ impl Platform for LocalScreen {
 }
 
 #[test]
+fn sidebar_resizes_without_losing_workspace_or_search() {
+    use slint::{
+        LogicalPosition,
+        platform::{Key, PointerEventButton, WindowEvent},
+    };
+    let screen = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    platform::set_platform(Box::new(LocalScreen(screen.clone()))).unwrap();
+    let ui = AppWindow::new().unwrap();
+    install(&ui);
+    ui.show().unwrap();
+    let window = ui.window();
+    let draw = |name: &str| {
+        platform::update_timers_and_animations();
+        window.request_redraw();
+        let PhysicalSize { width, height } = window.size();
+        let mut buf = vec![slint::Rgb8Pixel::default(); (width * height) as usize];
+        screen.draw_if_needed(|renderer| {
+            renderer.render(&mut buf, width as usize);
+        });
+        if !name.is_empty() && std::env::var_os("TOOLKIT_TEST_SCREENS").is_some() {
+            let dir = std::path::Path::new("target/workspace-previews");
+            std::fs::create_dir_all(dir).unwrap();
+            image::RgbImage::from_fn(width, height, |x, y| {
+                let p = buf[(y * width + x) as usize];
+                image::Rgb([p.r, p.g, p.b])
+            })
+            .save(dir.join(format!("sidebar-{name}.png")))
+            .unwrap();
+        }
+    };
+    let pointer = |x, y| LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    let click = |x, y| {
+        let position = pointer(x, y);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let key = |key: Key| {
+        let text = slint::SharedString::from(key);
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+    };
+    let drag = |from, to| {
+        let position = pointer(from, 280.);
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        for x in [(from + to) / 2., to] {
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: pointer(x, 280.),
+            });
+            draw("");
+        }
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: pointer(to, 280.),
+            button,
+        });
+    };
+
+    screen.set_size(PhysicalSize::new(1024, 720));
+    draw("default");
+    assert_eq!(ui.get_sidebar_width(), 184.);
+    ui.set_tool_query("解密".into());
+    // Grab away from the centre and check intermediate updates before releasing.
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position: pointer(181., 180.),
+        button,
+    });
+    for (x, expected) in [(215., 218.), (264., 267.), (530., 320.), (257., 260.)] {
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: pointer(x, 180.),
+        });
+        draw("");
+        assert_eq!(ui.get_sidebar_width(), expected);
+    }
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: pointer(257., 180.),
+        button,
+    });
+    window.dispatch_event(WindowEvent::PointerMoved {
+        position: pointer(402., 180.),
+    });
+    assert_eq!(ui.get_sidebar_width(), 260.);
+    assert_eq!(ui.get_tool_query(), "解密");
+    assert_eq!(ui.get_active_tool().key, "merge");
+    screen.set_size(PhysicalSize::new(850, 650));
+    draw("");
+    assert_eq!(ui.get_sidebar_width(), 184.);
+    screen.set_size(PhysicalSize::new(1024, 720));
+    draw("");
+    assert_eq!(ui.get_sidebar_width(), 260.);
+    click(110., 124.);
+    draw("");
+    assert_eq!(ui.get_active_tool().key, "password");
+    assert_eq!(ui.get_sidebar_width(), 260.);
+
+    drag(260., 40.);
+    assert_eq!(ui.get_sidebar_width(), 168.);
+    draw("minimum");
+    drag(168., 510.);
+    assert_eq!(ui.get_sidebar_width(), 320.);
+    draw("maximum");
+    click(320., 360.);
+    click(320., 360.);
+    assert_eq!(ui.get_sidebar_width(), 184.);
+    key(Key::RightArrow);
+    assert_eq!(ui.get_sidebar_width(), 192.);
+    key(Key::LeftArrow);
+    assert_eq!(ui.get_sidebar_width(), 184.);
+    key(Key::Home);
+    assert_eq!(ui.get_sidebar_width(), 168.);
+    key(Key::End);
+    assert_eq!(ui.get_sidebar_width(), 320.);
+    key(Key::Return);
+    assert_eq!(ui.get_sidebar_width(), 184.);
+
+    window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    screen.set_size(PhysicalSize::new(1536, 1080));
+    draw("");
+    drag(184., 244.);
+    assert_eq!(ui.get_sidebar_width(), 244.);
+    draw("150");
+    ui.hide().unwrap();
+}
+
+#[test]
 fn installed_workspaces_render_at_both_window_sizes() {
     let screen = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     platform::set_platform(Box::new(LocalScreen(screen.clone()))).unwrap();
