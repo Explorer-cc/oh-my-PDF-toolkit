@@ -1,76 +1,91 @@
-import { Button, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { Button, ComboBox, SpinBox, LineEdit, TextEdit } from "std-widgets.slint";
 import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+
+export struct ExportThumb { bitmap: image, number: int, marked: bool }
 
 export global ExportImagesState {
     in property <string> source;
     in property <string> directory;
-    in-out property <int> resolution: 1;
-    in-out property <string> message;
-    in property <bool> failed;
+    in property <string> message;
     in property <bool> running;
+    in property <bool> failed;
+    in property <[ExportThumb]> thumbnails;
+    in property <int> sheet;
+    in property <int> sheets;
+    in property <int> total;
+    in-out property <int> resolution: 1;
+    in-out property <int> custom: 300;
+    in-out property <int> quality: 90;
+    in-out property <int> format;
+    in-out property <string> pages;
     callback choose-source();
     callback choose-directory();
-    callback submit();
+    callback preview(int);
+    callback toggle(int);
+    callback submit(int);
 }
 
 export component ExportImagesWorkspace inherits Rectangle {
     in property <string> title;
+    private property <bool> idle: !ExportImagesState.running;
+    private property <bool> ready: root.idle && ExportImagesState.source != "";
     background: #f7f6f2;
     WorkspaceLayout {
-        padding-bottom: 24px; spacing: 12px;
+        spacing: 10px; padding-bottom: 18px;
         Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
-        Text { text: "每页保存一张 PNG，包含页面上可见的文字、图片和矢量图形。"; color: #546860; font-size: 14px; wrap: word-wrap; }
-        Rectangle {
-            height: 90px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
-            VerticalLayout {
-                padding: 15px; spacing: 6px;
-                Text { text: "源 PDF"; font-weight: 600; color: #203d38; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: ExportImagesState.source; placeholder-text: "尚未选择文件"; accessible-label: "源 PDF 路径"; }
-                    Button { text: "选择文件"; enabled: !ExportImagesState.running; clicked => { ExportImagesState.choose-source(); } }
-                }
-            }
-        }
-        Rectangle {
-            height: 84px; border-radius: 12px; background: #e6efe8;
-            HorizontalLayout {
-                padding: 15px; spacing: 10px;
-                VerticalLayout {
-                    alignment: center; spacing: 4px; horizontal-stretch: 1;
-                    Text { text: "输出分辨率"; color: #126d68; font-size: 17px; font-weight: 700; }
-                    Text { text: "分辨率越高，文字越清晰，图片也越大。"; color: #48655a; font-size: 13px; }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    ComboBox {
-                        width: 126px; model: ["96 DPI", "150 DPI", "300 DPI"]; accessible-label: "输出分辨率";
-                        current-index <=> ExportImagesState.resolution;
-                        enabled: !ExportImagesState.running;
-                        selected(_) => { ExportImagesState.message = ""; }
-                    }
-                }
-            }
-        }
-        Rectangle {
-            height: 90px; background: #fefefc; border-radius: 12px; border-width: 1px; border-color: #d7ded6;
-            VerticalLayout {
-                padding: 15px; spacing: 6px;
-                Text { text: "图片保存目录"; font-weight: 600; color: #203d38; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: ExportImagesState.directory; placeholder-text: "尚未选择目录"; accessible-label: "图片保存目录"; }
-                    Button { text: "选择目录"; enabled: !ExportImagesState.running; clicked => { ExportImagesState.choose-directory(); } }
-                }
-            }
+        Text { text: "每页一张完整图片。点击缩略图勾选页面，或直接填写原页码范围。"; color: #546860; font-size: 14px; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 8px; height: 36px;
+            LineEdit { text: ExportImagesState.source; read-only: true; min-width: 0px; horizontal-stretch: 1; placeholder-text: "尚未选择 PDF"; }
+            Button { text: "选择 PDF"; enabled: root.idle; clicked => { ExportImagesState.choose-source(); } }
         }
         HorizontalLayout {
-            height: 38px; spacing: 12px;
-            Text { min-width: 0px; horizontal-stretch: 1; text: ExportImagesState.running ? "正在逐页生成图片…" : "每次新建一个子目录，图片按原始页码命名。"; wrap: word-wrap; vertical-alignment: center; font-size: 13px; color: #50645c; }
-            Button { text: "导出全部页面"; primary: true; enabled: !ExportImagesState.running && ExportImagesState.source != "" && ExportImagesState.directory != ""; clicked => { ExportImagesState.submit(); } }
+            height: 36px; spacing: 8px;
+            ComboBox { model: ["PNG", "JPG"]; current-index <=> ExportImagesState.format; enabled: root.idle; accessible-label: "图片格式"; }
+            ComboBox { model: ["96 DPI","150 DPI","300 DPI","600 DPI","1200 DPI","自定义 DPI"]; current-index <=> ExportImagesState.resolution; enabled: root.idle; accessible-label: "输出分辨率"; }
+            if ExportImagesState.resolution == 5: SpinBox { minimum: 1; maximum: 1200; value <=> ExportImagesState.custom; enabled: root.idle; accessible-label: "自定义 DPI"; }
+            if ExportImagesState.format == 1: Text { text: "JPG 质量"; vertical-alignment: center; color: #203d38; }
+            if ExportImagesState.format == 1: SpinBox { minimum: 1; maximum: 100; value <=> ExportImagesState.quality; enabled: root.idle; accessible-label: "JPG 质量"; }
+            Rectangle { horizontal-stretch: 1; }
         }
-        if ExportImagesState.message != "": Text { text: ExportImagesState.failed ? "导出失败" : "导出完成"; color: ExportImagesState.failed ? #92392d : #126d68; font-weight: 600; }
-        if ExportImagesState.message != "": TextEdit { height: 84px; text: ExportImagesState.message; wrap: char-wrap; read-only: true; accessible-label: "导出详情"; }
-        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            height: 36px; spacing: 8px;
+            Text { text: "页码"; vertical-alignment: center; color: #203d38; }
+            LineEdit { min-width: 0px; horizontal-stretch: 1; text <=> ExportImagesState.pages; enabled: root.ready; placeholder-text: "留空导出全部。如 1,3,5-8"; accessible-label: "导出页码"; accepted => { ExportImagesState.preview(ExportImagesState.sheet); } }
+            Button { text: "更新预览"; enabled: root.ready; clicked => { ExportImagesState.preview(ExportImagesState.sheet); } }
+            Button { text: "上一组"; enabled: root.ready && ExportImagesState.sheet > 0; clicked => { ExportImagesState.preview(ExportImagesState.sheet - 1); } }
+            Text { text: "\{ExportImagesState.sheets > 0 ? ExportImagesState.sheet + 1 : 0} / \{ExportImagesState.sheets}"; vertical-alignment: center; color: #203d38; }
+            Button { text: "下一组"; enabled: root.ready && ExportImagesState.sheet + 1 < ExportImagesState.sheets; clicked => { ExportImagesState.preview(ExportImagesState.sheet + 1); } }
+        }
+        board := Rectangle {
+            min-height: 165px; vertical-stretch: 1; background: #e6efe8; border-radius: 12px; clip: true;
+            for page[i] in ExportImagesState.thumbnails: Rectangle {
+                width: board.width / 4; height: board.height / 2;
+                x: mod(i,4) * self.width; y: Math.floor(i / 4) * self.height;
+                Rectangle {
+                    x: 3px; y: 3px; width: parent.width - 6px; height: parent.height - 6px;
+                    border-radius: 8px; border-width: 1px; border-color: page.marked ? #147168 : #c4d3cf; background: page.marked ? #d4eae3 : #fefefc;
+                    Image { x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 35px; source: page.bitmap; image-fit: contain; }
+                    Text { y: parent.height - 26px; x: 8px; text: (page.marked ? "✓ " : "") + "第 " + page.number + " 页"; font-size: 13px; color: #16594e; }
+                    TouchArea {
+                        enabled: root.ready;
+                        accessible-role: button;
+                        accessible-label: "勾选第 " + page.number + " 页";
+                        accessible-enabled: self.enabled;
+                        accessible-action-default => { if self.enabled { ExportImagesState.toggle(page.number); } }
+                        clicked => { ExportImagesState.toggle(page.number); }
+                    }
+                    Button { x: parent.width - self.width - 4px; width: 69px; y: parent.height - 30px; height: 27px; text: "另存"; enabled: root.ready; clicked => { ExportImagesState.submit(page.number); } }
+                }
+            }
+            if ExportImagesState.thumbnails.length == 0: Text { text: ExportImagesState.running ? "正在读取…" : "选好 PDF 后可按需预览或直接导出。"; color: #546860; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            height: 37px; spacing: 8px;
+            LineEdit { text: ExportImagesState.directory; read-only: true; min-width: 0px; horizontal-stretch: 1; placeholder-text: "选择图片保存目录"; }
+            Button { text: "选择目录"; enabled: root.idle; clicked => { ExportImagesState.choose-directory(); } }
+            Button { text: ExportImagesState.pages == "" ? "导出全部页面" : "导出选中页面"; enabled: root.ready && ExportImagesState.directory != ""; primary: true; clicked => { ExportImagesState.submit(0); } }
+        }
+        TextEdit { height: 50px; read-only: true; text: ExportImagesState.running ? "正在处理…" : ExportImagesState.message == "" ? "每次新建一个子目录，按原始页码命名。高 DPI 会增加保存时间及体积。" : ExportImagesState.message; wrap: char-wrap; }
     }
 }

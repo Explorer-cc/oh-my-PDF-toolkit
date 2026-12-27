@@ -1,0 +1,65 @@
+import { CheckBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Section, Action } from "../page_tools/workspace.slint";
+
+export global MetadataState {
+    in property<string> source;
+    in property<string> details;
+    in property<string> message;
+    in property<bool> busy;
+    in property<bool> writable;
+    in-out property<string> doc-title;
+    in-out property<string> author;
+    in-out property<string> subject;
+    in-out property<string> keywords;
+    in-out property<bool> modify-title;
+    in-out property<bool> modify-author;
+    in-out property<bool> modify-subject;
+    in-out property<bool> modify-keywords;
+    in-out property<bool> clear;
+    callback pick();
+    callback save();
+}
+
+component Field inherits HorizontalLayout {
+    in property<string> label;
+    in-out property<string> value;
+    in-out property<bool> selected;
+    private property<bool> can-edit: MetadataState.writable && !MetadataState.busy && !MetadataState.clear;
+    spacing:8px; height:34px;
+    CheckBox {text:root.label; width:92px; checked <=> root.selected; enabled:root.can-edit;}
+    LineEdit {min-width:0px; horizontal-stretch:1; text <=> root.value; enabled:root.can-edit; edited(_)=>{root.selected=true;}}
+    Action {label:"清空";width:64px;enabled:root.can-edit;invoked=>{root.value="";root.selected=true;}}
+}
+export component MetadataWorkspace inherits Rectangle {
+    in property <string> title;
+    WorkspaceLayout {
+        padding-bottom:16px;spacing:9px;
+        HorizontalLayout {
+            height:44px;spacing:10px;
+            Text {text:root.title;font-size:27px;font-weight:700;color:#192e31;vertical-alignment:center;}
+            Text {text:MetadataState.source;min-width:0px;horizontal-stretch:1;overflow:elide;vertical-alignment:center;font-size:14px;color:#52655f;}
+            Action {label:"选择 PDF（可多选）"; width:156px; height:36px;enabled:!MetadataState.busy;invoked=>{MetadataState.pick();}}
+        }
+        TextEdit {text:MetadataState.details;read-only:true;min-height:96px;vertical-stretch:1;}
+        Section {
+            height:260px;
+            VerticalLayout {
+                spacing:7px;padding:12px;
+                Text {text:"多选时显示第一份的字段。仅将勾选项应用到整批文件，留空表示删除该字段。";font-size:13px;color:#52655f;wrap:word-wrap;}
+                Field {label:"标题"; value <=> MetadataState.doc-title; selected <=> MetadataState.modify-title;}
+                Field {label:"作者"; value <=> MetadataState.author; selected <=> MetadataState.modify-author;}
+                Field {label:"主题"; value <=> MetadataState.subject; selected <=> MetadataState.modify-subject;}
+                Field {label:"关键词"; value <=> MetadataState.keywords; selected <=> MetadataState.modify-keywords;}
+                CheckBox {text:"清空全部文档信息和文档级 XMP 元数据";checked <=> MetadataState.clear;enabled:MetadataState.writable && !MetadataState.busy;}
+            }
+        }
+        HorizontalLayout {
+            height:85px;spacing:10px;
+            TextEdit {text:MetadataState.busy ? "正在处理…" : MetadataState.message;read-only:true;min-width:0px;horizontal-stretch:1;}
+            Action {label:"另存新文件";width:120px;height:42px;primary:true;
+                enabled:MetadataState.writable && !MetadataState.busy && (MetadataState.clear || MetadataState.modify-title || MetadataState.modify-author || MetadataState.modify-subject || MetadataState.modify-keywords);
+                invoked=>{MetadataState.save();}}
+        }
+    }
+}

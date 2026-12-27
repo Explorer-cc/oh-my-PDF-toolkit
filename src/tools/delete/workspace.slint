@@ -1,0 +1,45 @@
+import { Button, LineEdit, ComboBox, SpinBox, CheckBox } from "std-widgets.slint";
+import { PageEditor, PageTile } from "../page_tools/editor.slint";
+
+export global DeleteState {
+    in-out property <string> source;
+    in-out property <string> message;
+    in-out property <bool> failed;
+    in-out property <bool> busy;
+    in-out property <[PageTile]> tiles;
+    in-out property <int> total;
+    in-out property <int> offset;
+    in-out property <int> marked;
+    in-out property <image> zoom;
+    in-out property <bool> zoomed;
+    in-out property <string> zoom-caption;
+    in-out property <string> jump;
+    in-out property <string> selector;
+    callback act(string,int,int);
+}
+
+export component DeleteWorkspace inherits PageEditor {
+    help: "勾选要删除的页面或按范围勾选，未勾选的页面按原顺序另存。";
+    source : DeleteState.source;
+    message : DeleteState.message;
+    failed : DeleteState.failed;
+    busy : DeleteState.busy;
+    tiles : DeleteState.tiles;
+    total : DeleteState.total;
+    offset : DeleteState.offset;
+    marked : DeleteState.marked;
+    zoom : DeleteState.zoom;
+    zoomed : DeleteState.zoomed;
+    zoom-caption : DeleteState.zoom-caption;
+    jump <=> DeleteState.jump;
+    act(op,i,j) => { DeleteState.act(op,i,j); }
+    can-save: root.marked > 0 && root.marked < root.total;
+    HorizontalLayout {
+        height: 34px; spacing: 6px;
+        LineEdit { min-width: 0px; horizontal-stretch: 1; text <=> DeleteState.selector; placeholder-text: "待删除页，如 2,5,8-12"; enabled: !root.busy; }
+        Button { text: "按页码勾选"; enabled: !root.busy && root.total > 0; clicked => { root.act("range",0,0); } }
+        Button { text: "全选"; enabled: !root.busy && root.total > 0; clicked => { root.act("all",0,0); } }
+        Button { text: "反选"; enabled: !root.busy && root.total > 0; clicked => { root.act("invert",0,0); } }
+        Text { text: "保留 \{root.total - root.marked} 页"; vertical-alignment: center; color: #215951; }
+    }
+}

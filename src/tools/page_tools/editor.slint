@@ -1,0 +1,142 @@
+import { Button, LineEdit, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Action, Section } from "workspace.slint";
+
+export struct PageTile {
+    number: int, caption: string, marked: bool, blank: bool, bitmap: image,
+}
+
+export component PageEditor inherits Rectangle {
+    in property <string> title;
+    in property <string> help;
+    in property <string> source;
+    in property <string> message;
+    in property <bool> failed;
+    in property <bool> busy;
+    in property <[PageTile]> tiles;
+    in property <int> total;
+    in property <int> offset;
+    in property <int> marked;
+    in property <bool> pictures;
+    in property <bool> draggable;
+    in property <bool> manual;
+    in property <bool> selecting: true;
+    in property <bool> can-save: root.total > 0;
+    in property <image> zoom;
+    in property <bool> zoomed;
+    in property <string> zoom-caption;
+    in-out property <string> jump;
+    private property <int> hover-slot: -1;
+    callback act(string, int, int);
+    background: #f7f6f2;
+    WorkspaceLayout {
+        padding-bottom: 14px; spacing: 8px;
+        HorizontalLayout {
+            height: 40px; spacing: 7px;
+            Text { text: root.title; font-size: 26px; font-weight: 700; color: #192e31; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.draggable && root.total > 0: Action {
+                width: 68px; label: "清空"; enabled: !root.busy;
+                invoked => { root.act("clear",0,0); }
+            }
+            Action { width: 116px; label: root.total == 0 ? (root.pictures ? "添加图片" : (root.draggable ? "添加 PDF" : "选择 PDF")) : root.draggable ? "继续添加" : "更换 PDF";
+                enabled: !root.busy; invoked => { root.act("pick",0,0); } }
+        }
+        Text { text: root.source == "" ? (root.pictures ? "尚未添加图片" : "尚未选择 PDF") : root.source; color: #52655f; font-size: 13px; height: 20px; overflow: elide; }
+        Section {
+            VerticalLayout { padding: 10px; spacing: 7px; @children }
+        }
+        Rectangle {
+            background: #e6efe8; border-radius: 10px; vertical-stretch: 1;
+            min-height: 165px;
+            VerticalLayout {
+                padding: 8px; spacing: 7px;
+                if !root.manual: HorizontalLayout {
+                    height: 32px; spacing: 6px;
+                    Text { text: "共 \{root.total} 页" + (root.selecting ? " · 已选 \{root.marked}" : ""); min-width: 0px; horizontal-stretch: 1; font-size: 13px; font-weight: 600; color: #215951; vertical-alignment: center; }
+                    if root.draggable: LineEdit { width: 66px; text <=> root.jump; placeholder-text: "位置"; accessible-label: "移动到第几位"; enabled: !root.busy; }
+                    if root.draggable: Button { text: "移动"; enabled: !root.busy && root.marked > 0; clicked => { root.act("jump",0,0); } }
+                    if root.selecting: Button { text: "取消选择"; enabled: !root.busy && root.marked > 0; clicked => { root.act("unmark",0,0); } }
+                    Button { text: "上一组"; enabled: !root.busy && root.offset > 0; clicked => { root.act("prev",0,0); } }
+                    Text { text: "\{root.total > 0 ? root.offset / 8 + 1 : 0} / \{Math.ceil(root.total / 8)}"; vertical-alignment: center; font-size: 13px; color: #215951; }
+                    Button { text: "下一组"; enabled: !root.busy && root.offset + 8 < root.total; clicked => { root.act("next",0,0); } }
+                }
+                grid := Rectangle {
+                    vertical-stretch: 1; clip: true;
+                    if root.tiles.length == 0 || root.manual: Text {
+                        width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                        text: root.busy ? "正在处理…" : root.manual ? "手动模式无需生成缩略图。请按输出顺序填写全部原页码，每页恰好一次。" : "添加文件后在这里查看页面缩略图";
+                        color: #49685e; font-size: 14px; wrap: word-wrap;
+                    }
+                    for tile[i] in root.tiles: Rectangle {
+                        visible: !root.manual;
+                        width: grid.width / 4; height: grid.height / 2;
+                        x: mod(i, 4) * self.width; y: Math.floor(i / 4) * self.height;
+                        cell := Rectangle {
+                            x: 3px; y: 3px; width: parent.width - 6px; height: parent.height - 6px; border-radius: 7px;
+                            background: tile.marked ? #d2ebe0 : tile.blank ? #fff6de : #fefefc;
+                            border-color: root.hover-slot == i ? #df8b38 : tile.marked ? #126d68 : #d7ded6;
+                            border-width: tile.marked || root.hover-slot == i ? 2px : 1px;
+                            Image { source: tile.bitmap; x: 5px; y: 4px; width: parent.width - 10px; height: max(1px,parent.height - 30px); image-fit: contain; }
+                            Text {
+                                y: parent.height - 24px; x: 6px; width: parent.width - 12px; height: 21px;
+                                text: (tile.marked ? "✓ " : "") + tile.caption;
+                                horizontal-alignment: center; vertical-alignment: center; font-size: 12px; color: #204c45; overflow: elide;
+                            }
+                            if root.selecting && !tile.blank: TouchArea {
+                                accessible-role: button;
+                                accessible-label: "选择第 " + (tile.number + 1) + " 页";
+                                accessible-enabled: self.enabled;
+                                accessible-action-default => { if self.enabled { root.act("mark",tile.number,0); } }
+                                enabled: !root.busy; mouse-cursor: root.draggable ? move : pointer;
+                                private property <int> drop-row: Math.floor((self.mouse-y + 3px) / (grid.height / 2) + Math.floor(i / 4));
+                                private property <int> drop-column: Math.floor((self.mouse-x + 3px) / (grid.width / 4) + mod(i, 4));
+                                private property <int> target: self.drop-column < 0 || self.drop-column >= 4 || self.drop-row < 0 || self.drop-row >= 2 ? -1 : self.drop-row * 4 + self.drop-column;
+                                moved => {
+                                    if self.pressed && root.draggable { root.hover-slot = self.target; }
+                                }
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.cancel { root.hover-slot = -1; }
+                                    if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                                        root.hover-slot = -1;
+                                        if root.draggable && self.target != i && self.target >= 0 && self.target < root.tiles.length {
+                                            root.act("move",tile.number,root.offset + self.target);
+                                        } else if self.target == i { root.act("mark",tile.number,0); }
+                                    }
+                                }
+                            }
+                            if !tile.blank: Rectangle {
+                                accessible-role: button;
+                                accessible-label: "放大第 " + (tile.number + 1) + " 页";
+                                accessible-enabled: zoom-hit.enabled;
+                                accessible-action-default => { if zoom-hit.enabled { root.act("zoom",tile.number,0); } }
+                                x: parent.width - 44px; y: 4px; width: 40px; height: 22px; border-radius: 5px;
+                                background: zoom-hit.has-hover ? #b9dfd6 : #eaf3ee;
+                                Text { text: "放大"; font-size: 12px; color: #126d68; vertical-alignment: center; horizontal-alignment: center; }
+                                zoom-hit := TouchArea { enabled: !root.busy; mouse-cursor: pointer; clicked => { root.act("zoom",tile.number,0); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 52px; spacing: 10px;
+            TextEdit { text: root.busy ? "正在处理…" : root.message == "" ? root.help : root.message; read-only: true; wrap: char-wrap; font-size: 13px; horizontal-stretch: 1; min-width: 0px; accessible-label: root.failed ? "失败原因" : "操作详情"; }
+            Action { width: 124px; height: 38px; label: "另存 PDF"; primary: true; enabled: !root.busy && root.can-save; invoked => { root.act("save",0,0); } }
+        }
+    }
+    if root.zoomed: Rectangle {
+        background: #142c2ceb;
+        TouchArea { clicked => { root.act("close",0,0); } }
+        VerticalLayout {
+            padding: 16px; spacing: 8px;
+            HorizontalLayout {
+                height: 36px; spacing: 8px;
+                Text { text: root.zoom-caption; color: #ffffff; min-width: 0px; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                Button { text: "关闭预览"; clicked => { root.act("close",0,0); } }
+            }
+            Image { source: root.zoom; image-fit: contain; min-width: 0px; min-height: 0px; vertical-stretch: 1; }
+        }
+    }
+}

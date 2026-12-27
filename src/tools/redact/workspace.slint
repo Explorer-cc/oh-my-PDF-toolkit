@@ -1,0 +1,18 @@
+import { ScanStudio, ScanView } from "../enhance/studio.slint";
+
+export global RedactState {
+    in property <ScanView> view;
+    in-out property <string> ranges;
+    callback command(string,int);
+    callback adjust(string,int);
+    callback region(float,float,float,float);
+}
+export component RedactWorkspace inherits ScanStudio {
+    feature: "redact";
+    description: "在页面拖框遮挡敏感信息。逐页核对后再保存。全部页面转为图片，移除原文、书签和文档信息。";
+    view: RedactState.view;
+    ranges <=> RedactState.ranges;
+    command(cmd,param) => { RedactState.command(cmd,param); }
+    adjust(id,v) => { RedactState.adjust(id,v); }
+    region(x1,y1,x2,y2) => { RedactState.region(x1,y1,x2,y2); }
+}

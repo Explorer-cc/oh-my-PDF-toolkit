@@ -4,16 +4,25 @@ use std::{fmt::Write as _, fs, path::Path};
 // Real, classic-xref PDF with a flat shade unique to each page. The optional
 // /Rotate is metadata, not pre-rotated pixels, so it exercises both PDF APIs.
 fn source(path: &Path, width: u32, height: u32, rotations: &[u16]) {
-    let kids = (0..rotations.len()).map(|i| format!("{} 0 R", 3 + 2 * i)).collect::<Vec<_>>().join(" ");
+    let kids = (0..rotations.len())
+        .map(|i| format!("{} 0 R", 3 + 2 * i))
+        .collect::<Vec<_>>()
+        .join(" ");
     let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".into(),
-        format!("<< /Type /Pages /Count {} /Kids [{kids}] >>", rotations.len()),
+        format!(
+            "<< /Type /Pages /Count {} /Kids [{kids}] >>",
+            rotations.len()
+        ),
     ];
     for (i, rotation) in rotations.iter().enumerate() {
         objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << >> /Rotate {rotation} /Contents {} 0 R >>", 4 + 2 * i));
         let g = (i + 1) as f64 / 16.0;
         let paint = format!("{g} {g} {g} rg 0 0 {width} {height} re f\n");
-        objects.push(format!("<< /Length {} >>\nstream\n{paint}endstream", paint.len()));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{paint}endstream",
+            paint.len()
+        ));
     }
     let mut content = String::from("%PDF-1.4\n");
     let mut offsets = Vec::new();
@@ -24,18 +33,37 @@ fn source(path: &Path, width: u32, height: u32, rotations: &[u16]) {
     let xref = content.len();
     let size = offsets.len() + 1;
     writeln!(content, "xref\n0 {size}\n0000000000 65535 f ").unwrap();
-    for offset in offsets { writeln!(content, "{offset:010} 00000 n ").unwrap(); }
-    writeln!(content, "trailer\n<< /Root 1 0 R /Size {size} >>\nstartxref\n{xref}\n%%EOF").unwrap();
+    for offset in offsets {
+        writeln!(content, "{offset:010} 00000 n ").unwrap();
+    }
+    writeln!(
+        content,
+        "trailer\n<< /Root 1 0 R /Size {size} >>\nstartxref\n{xref}\n%%EOF"
+    )
+    .unwrap();
     fs::write(path, content).unwrap();
 }
 
 fn grid(doc: &Document, cols: usize, rows: usize, fixed_a4: bool, pages: &str) -> Book {
-    Book::new(doc, Settings { cols, rows, fixed_a4, pages: pages.into() }).unwrap()
+    Book::new(
+        doc,
+        Settings {
+            gap_mm: 0.0,
+            cols,
+            rows,
+            fixed_a4,
+            pages: pages.into(),
+        },
+    )
+    .unwrap()
 }
 
 fn shade(pixel: &[u8], page: Option<usize>) {
     let gray = page.map_or(255, |n| (n as f64 * 255.0 / 16.0).round() as u8);
-    assert!(pixel[..3].iter().all(|c| c.abs_diff(gray) <= 3), "expected page {page:?} ≈ {gray}, got {pixel:?}");
+    assert!(
+        pixel[..3].iter().all(|c| c.abs_diff(gray) <= 3),
+        "expected page {page:?} ≈ {gray}, got {pixel:?}"
+    );
 }
 
 #[test]
@@ -46,7 +74,9 @@ fn saving_fifteen_pages_writes_two_complete_rectangular_sheets() {
     source(&path, 30, 20, &[0; 15]);
     {
         let doc = Document::open(&path).unwrap();
-        grid(&doc, 4, 3, false, "").save(&doc, &saved).unwrap();
+        grid(&doc, 4, 3, false, "")
+            .save(&doc, &path, &saved)
+            .unwrap();
     }
     let doc = Document::open(&saved).unwrap();
     assert_eq!(doc.len(), 2);
@@ -73,7 +103,11 @@ fn copying_uses_the_current_sheet_and_original_pages_after_a_window_shrink() {
     source(&path, 30, 20, &[0; 15]);
     let doc = Document::open(&path).unwrap();
     let book = grid(&doc, 4, 3, false, "");
-    let preview = |width, height| book.render(&doc, 1, Resolution::Preview { width, height }).unwrap().0;
+    let preview = |width, height| {
+        book.render(&doc, 1, Resolution::Preview { width, height })
+            .unwrap()
+            .0
+    };
     let large = preview(700., 400.);
     let before = copy_image(&book, &doc, 1).unwrap();
     let small = preview(70., 40.);
@@ -99,8 +133,16 @@ fn custom_selection_keeps_ranges_reordering_and_repeated_pages() {
     let doc = Document::open(&path).unwrap();
     let book = grid(&doc, 3, 2, false, "5,2,8–9,2");
     let (image, _, _) = book.render(&doc, 0, Resolution::Output).unwrap();
-    for (n, page) in [Some(5), Some(2), Some(8), Some(9), Some(2), None].into_iter().enumerate() {
-        shade(&image.get_pixel((n % 3) as u32 * 60 + 30, (n / 3) as u32 * 40 + 20).0, page);
+    for (n, page) in [Some(5), Some(2), Some(8), Some(9), Some(2), None]
+        .into_iter()
+        .enumerate()
+    {
+        shade(
+            &image
+                .get_pixel((n % 3) as u32 * 60 + 30, (n / 3) as u32 * 40 + 20)
+                .0,
+            page,
+        );
     }
 }
 
@@ -112,18 +154,35 @@ fn rotated_and_landscape_pages_keep_their_proportions_on_both_papers() {
     source(&path, 60, 30, &[0, 90]);
     {
         let doc = Document::open(&path).unwrap();
-        let (image, w, h) = grid(&doc, 2, 1, false, "").render(&doc, 0, Resolution::Output).unwrap();
+        let (image, w, h) = grid(&doc, 2, 1, false, "")
+            .render(&doc, 0, Resolution::Output)
+            .unwrap();
         assert_eq!((w, h), (120., 60.));
-        for (x, y, page) in [(55, 15, None), (55, 35, Some(1)), (140, 10, None), (155, 10, Some(2)), (205, 110, Some(2)), (215, 110, None)] {
+        for (x, y, page) in [
+            (55, 15, None),
+            (55, 35, Some(1)),
+            (140, 10, None),
+            (155, 10, Some(2)),
+            (205, 110, Some(2)),
+            (215, 110, None),
+        ] {
             shade(&image.get_pixel(x, y).0, page);
         }
-        grid(&doc, 2, 1, true, "").save(&doc, &fixed).unwrap();
+        grid(&doc, 2, 1, true, "")
+            .save(&doc, &path, &fixed)
+            .unwrap();
     }
     let out = Document::open(&fixed).unwrap();
     let (w, h) = out.size(0).unwrap();
     assert!((w - 595.28).abs() < 0.1 && (h - 841.89).abs() < 0.1);
     let image = out.render(0, 595, 842).unwrap();
-    for (x, y, page) in [(10, 260, None), (10, 360, Some(1)), (500, 100, None), (500, 260, Some(2)), (500, 730, None)] {
+    for (x, y, page) in [
+        (10, 260, None),
+        (10, 360, Some(1)),
+        (500, 100, None),
+        (500, 260, Some(2)),
+        (500, 730, None),
+    ] {
         shade(&image.get_pixel(x, y).0, page);
     }
 }
@@ -137,8 +196,54 @@ fn oversized_physical_canvas_can_be_previewed_but_does_not_replace_output() {
     fs::write(&output, b"previous").unwrap();
     let doc = Document::open(&path).unwrap();
     let book = grid(&doc, 1, 1, false, "");
-    let (preview, _, _) = book.render(&doc, 0, Resolution::Preview { width: 60., height: 40. }).unwrap();
+    let (preview, _, _) = book
+        .render(
+            &doc,
+            0,
+            Resolution::Preview {
+                width: 60.,
+                height: 40.,
+            },
+        )
+        .unwrap();
     shade(&preview.get_pixel(20, 20).0, Some(1));
-    assert!(book.save(&doc, &output).unwrap_err().contains("过大"));
+    assert!(
+        book.render(&doc, 0, Resolution::Output)
+            .unwrap_err()
+            .contains("过大")
+    );
+    assert!(book.save(&doc, &path, &output).is_err());
     assert_eq!(fs::read(output).unwrap(), b"previous");
+}
+
+#[test]
+fn gaps_and_searchable_text_survive_vector_imposition() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("letters.pdf");
+    fs::write(&src, include_bytes!("../page_tools/testdata/labels.pdf")).unwrap();
+    let doc = Document::open(&src).unwrap();
+    let out = dir.path().join("sheets.pdf");
+    let book = Book::new(
+        &doc,
+        Settings {
+            cols: 2,
+            rows: 1,
+            pages: "1,2".to_owned(),
+            gap_mm: 25.4,
+            fixed_a4: false,
+        },
+    )
+    .unwrap();
+    let (copied, w, h) = book.render(&doc, 0, Resolution::Output).unwrap();
+    assert_eq!((w, h), (272., 100.));
+    assert!(copied.pixels().enumerate().all(|(idx, p)| {
+        let x = idx % 544;
+        !(200..344).contains(&x) || p.0 == [255, 255, 255]
+    }));
+    book.save(&doc, &src, &out).unwrap();
+    let result = Document::open(&out).unwrap();
+    assert_eq!(result.len(), 1);
+    assert_eq!(result.size(0).unwrap(), (272., 100.));
+    let text = result.page(0).unwrap().text().unwrap().all();
+    assert!(text.contains('A') && text.contains('B'), "{text}");
 }

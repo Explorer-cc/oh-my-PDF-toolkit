@@ -1,6 +1,7 @@
 /target/
 /.omp/
 /KX/
+/offline-pdf-tools/
 
 __pycache__/
 *.pyc

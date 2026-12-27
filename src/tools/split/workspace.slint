@@ -1,6 +1,7 @@
 import { PageWorkspace } from "../page_tools/workspace.slint";
 
 export global SplitState {
+    in-out property <int> method;
     in property <string> source;
     in property <string> output;
     in property <string> count-label;
@@ -15,9 +16,14 @@ export global SplitState {
 
 export component SplitWorkspace inherits PageWorkspace {
     title: "拆分 PDF";
-    subtitle: "每个范围单独保存为一份 PDF。";
-    instruction: "用逗号隔开各份的页码范围。例如 1–3,4–6,8 会生成三份文件。";
-    example: "例如：1-3,4-6,8";
+    subtitle: "将原始页面拆成多份，每份保存为独立 PDF。";
+    method <=> SplitState.method;
+    instruction: SplitState.method == 1 ? "填写每份包含的页数，最后一份保留剩余页。"
+        : SplitState.method == 2 ? "每页单独保存为一份 PDF。"
+        : SplitState.method == 3 ? "奇数页存为第一份，偶数页存为第二份。"
+        : SplitState.method == 4 ? "每行生成一份文件。可在同一行输入不连续页码，如 1,3,5-7。"
+        : "用逗号隔开各份的页码范围。例如 1–3,4–6,8 会生成三份文件。";
+    example: SplitState.method == 1 ? "例如：5" : "例如：1-3,4-6,8";
     action-label: "开始拆分";
     folder-output: true;
     source: SplitState.source;

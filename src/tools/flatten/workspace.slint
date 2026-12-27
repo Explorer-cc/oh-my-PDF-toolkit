@@ -2,6 +2,8 @@ import { PdfBatchStatus, PdfBatchWorkspace } from "../pdf_batch/workspace.slint"
 
 export global FlattenState {
     in property <[string]> files;
+    in-out property <bool> raster;
+    in-out property <int> dpi: 300;
     in property <string> directory;
     in property <PdfBatchStatus> status;
     out property <bool> can-start: !status.running && files.length > 0;
@@ -15,6 +17,9 @@ export global FlattenState {
 
 export component FlattenWorkspace inherits PdfBatchWorkspace {
     operation: "扁平化";
+    allow-raster: true;
+    raster <=> FlattenState.raster;
+    dpi <=> FlattenState.dpi;
     description: "将表单内容、可见批注和默认显示的图层合并到页面中。表单不能再填写，批注不能再单独编辑，数字签名会失效。";
     files: FlattenState.files;
     directory: FlattenState.directory;

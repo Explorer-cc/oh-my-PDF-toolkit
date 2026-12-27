@@ -1,0 +1,244 @@
+import { CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Action } from "../../../ui/file-list-actions.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Section } from "../page_tools/workspace.slint";
+
+export struct WatermarkRow {
+    title: string,
+    reasons: string,
+    score: int,
+    pages: string,
+    first: int,
+    marked: bool,
+}
+
+export global WatermarkState {
+    in property <string> source;
+    in-out property <int> depth-index: 1;
+    in-out property <int> minimum-index: 1;
+    in property <[WatermarkRow]> rows;
+    in property <int> selected-count;
+    in property <int> pages;
+    in property <int> page;
+    in property <image> original;
+    in property <image> cleaned;
+    in property <bool> after;
+    in property <string> notice;
+    in property <string> busy;
+    in property <string> message;
+    in property <bool> failed;
+    callback choose-source();
+    callback invalidate();
+    callback scan();
+    callback mark(int, bool);
+    callback select-all(bool);
+    callback select-high();
+    callback preview(int, bool);
+    callback save();
+}
+
+component Candidate inherits Rectangle {
+    in property <WatermarkRow> item;
+    in property <int> index;
+    private property <bool> marked: root.item.marked;
+    // ListView reuses delegates, including checkboxes the user has already toggled.
+    changed marked => { check.checked = root.marked; }
+    background: root.marked ? #edf5f1 : #fefefc;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        padding: 8px; spacing: 3px;
+        HorizontalLayout {
+            spacing: 6px;
+            check := CheckBox {
+                checked: root.marked; enabled: WatermarkState.busy == "";
+                accessible-label: "删除整组：" + root.item.title;
+                toggled => { WatermarkState.mark(root.index, self.checked); }
+            }
+            Text {
+                min-width: 0px; horizontal-stretch: 1; wrap: char-wrap;
+                text: root.item.title; color: #192e31; font-weight: 600; font-size: 14px; vertical-alignment: center;
+            }
+            Text { text: root.item.score + " 分"; color: #215951; font-weight: 600; font-size: 14px; vertical-alignment: center; }
+        }
+        Text { text: root.item.reasons; wrap: char-wrap; font-size: 13px; color: #465c54; }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                min-width: 0px; horizontal-stretch: 1; wrap: char-wrap; vertical-alignment: center;
+                text: root.item.pages; font-size: 12px; color: #52655f;
+            }
+            Action {
+                width: 104px; height: 32px; quiet: true; label: "查看第 " + root.item.first + " 页";
+                enabled: WatermarkState.busy == "";
+                invoked => { WatermarkState.preview(root.item.first, false); }
+            }
+        }
+        Rectangle { height: 1px; background: #d7ded6; }
+    }
+}
+
+export component WatermarkWorkspace inherits Rectangle {
+    in property <string> title;
+    private property <bool> idle: WatermarkState.busy == "";
+    private property <bool> scanned: WatermarkState.pages > 0;
+    private property <bool> has-rows: WatermarkState.rows.length > 0;
+    private property <image> bitmap: WatermarkState.after ? WatermarkState.cleaned : WatermarkState.original;
+    private property <bool> ready: root.bitmap.width > 0;
+    background: #f7f6f2;
+    WorkspaceLayout {
+        padding-bottom: 16px; spacing: root.height < 680px ? 6px : 10px;
+        VerticalLayout {
+            spacing: 3px; vertical-stretch: 0;
+            Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
+            Text {
+                text: "页眉、印章或正文可能被误删，请对照原件核实。已融入扫描图的水印无法单独删除。";
+                wrap: word-wrap; color: #52655f; font-size: 14px;
+            }
+        }
+        HorizontalLayout {
+            height: 36px; spacing: 8px;
+            Text { text: "源 PDF"; color: #203d38; vertical-alignment: center; }
+            LineEdit {
+                min-width: 0px; horizontal-stretch: 1; read-only: true; text: WatermarkState.source;
+                placeholder-text: "尚未选择 PDF"; accessible-label: "源 PDF 路径";
+            }
+            Action {
+                width: 100px; label: "选择文件"; enabled: root.idle;
+                invoked => { WatermarkState.choose-source(); }
+            }
+        }
+        HorizontalLayout {
+            height: 36px; spacing: 8px;
+            Text { text: "扫描深度"; color: #203d38; vertical-alignment: center; }
+            ComboBox {
+                width: 84px; model: ["2 层", "4 层", "6 层"]; current-index <=> WatermarkState.depth-index;
+                accessible-label: "扫描深度"; enabled: root.idle;
+                selected(_) => { WatermarkState.invalidate(); }
+            }
+            Text { text: "最低分"; color: #203d38; vertical-alignment: center; }
+            ComboBox {
+                width: 80px; model: ["1 分", "2 分", "3 分", "5 分"]; current-index <=> WatermarkState.minimum-index;
+                accessible-label: "候选水印最低分"; enabled: root.idle;
+                selected(_) => { WatermarkState.invalidate(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Action {
+                width: 100px; primary: !root.scanned; label: root.scanned ? "重新扫描" : "扫描水印";
+                enabled: root.idle && WatermarkState.source != "";
+                invoked => { WatermarkState.scan(); }
+            }
+        }
+        if WatermarkState.notice != "": TextEdit {
+            height: 48px; read-only: true; text: WatermarkState.notice; wrap: char-wrap;
+            font-size: 13px; accessible-label: "扫描提示";
+        }
+        HorizontalLayout {
+            vertical-stretch: 1; min-height: 200px; spacing: 12px;
+            Section {
+                width: max(328px, min(root.width * 0.49, 560px));
+                VerticalLayout {
+                    padding: 8px; spacing: 4px;
+                    HorizontalLayout {
+                        height: 32px; spacing: 4px;
+                        Text { text: "候选水印"; horizontal-stretch: 1; font-weight: 600; font-size: 16px; color: #192e31; vertical-alignment: center; }
+                        Action {
+                            width: 48px; label: "全选"; enabled: root.idle && WatermarkState.selected-count < WatermarkState.rows.length;
+                            invoked => { WatermarkState.select-all(true); }
+                        }
+                        Action {
+                            width: 112px; label: "只选 5 分及以上"; enabled: root.idle && root.has-rows;
+                            invoked => { WatermarkState.select-high(); }
+                        }
+                        Action {
+                            width: 48px; label: "清空"; enabled: root.idle && WatermarkState.selected-count > 0;
+                            invoked => { WatermarkState.select-all(false); }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1; clip: true;
+                        if root.has-rows: ListView {
+                            for entry[i] in WatermarkState.rows: Candidate { width: parent.width; item: entry; index: i; }
+                        }
+                        if !root.has-rows: Text {
+                            x: 12px; width: parent.width - 24px; height: parent.height;
+                            horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; font-size: 14px; color: #48655a;
+                            text: root.scanned ? "未找到符合条件的水印。可调低最低分或加深扫描层数后重试。"
+                                : !root.idle ? WatermarkState.busy : WatermarkState.failed ? "扫描失败，请查看下方原因。"
+                                : WatermarkState.source == "" ? "选择 PDF 后，点击“扫描水印”。" : "点击“扫描水印”，再按组勾选要删除的内容。";
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1; min-width: 0px; border-radius: 12px; background: #e6efe8;
+                VerticalLayout {
+                    padding: 8px; spacing: 6px;
+                    HorizontalLayout {
+                        height: 32px; spacing: 6px;
+                        Text { text: "预览"; color: #204c45; font-size: 16px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        Action {
+                            width: 68px; label: "原件"; primary: root.ready && !WatermarkState.after;
+                            enabled: root.idle && root.scanned;
+                            invoked => { WatermarkState.preview(WatermarkState.page, false); }
+                        }
+                        Action {
+                            width: 80px; label: "删除后"; primary: root.ready && WatermarkState.after;
+                            enabled: root.idle && WatermarkState.selected-count > 0;
+                            invoked => { WatermarkState.preview(WatermarkState.page, true); }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1; clip: true;
+                        if root.ready: Image { width: parent.width; height: parent.height; source: root.bitmap; image-fit: contain; }
+                        if !root.ready: Text {
+                            width: parent.width; height: parent.height; color: #48655a; font-size: 14px; wrap: word-wrap;
+                            horizontal-alignment: center; vertical-alignment: center;
+                            text: !root.scanned ? "扫描后可逐页对照原件和删除效果。" : !root.idle ? WatermarkState.busy
+                                : WatermarkState.failed ? "预览失败，请重新点击上方按钮。" : "选择上方按钮查看页面。";
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 32px; spacing: 4px;
+                        Action {
+                            width: 68px; label: "上一页"; enabled: root.idle && WatermarkState.page > 1;
+                            invoked => { WatermarkState.preview(WatermarkState.page - 1, WatermarkState.after); }
+                        }
+                        Text {
+                            horizontal-stretch: 1; vertical-alignment: center; horizontal-alignment: center; font-size: 13px; color: #203d38;
+                            text: root.scanned ? "\{WatermarkState.page} / \{WatermarkState.pages}" : "未扫描";
+                        }
+                        Action {
+                            width: 68px; label: "下一页"; enabled: root.idle && WatermarkState.page < WatermarkState.pages;
+                            invoked => { WatermarkState.preview(WatermarkState.page + 1, WatermarkState.after); }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 40px; spacing: 8px;
+            Text {
+                min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; font-size: 13px; color: #365c50;
+                text: !root.idle ? WatermarkState.busy : !root.has-rows ? "只另存新文件，不修改原件。"
+                    : "已勾选 \{WatermarkState.selected-count} / \{WatermarkState.rows.length} 组。" +
+                        (WatermarkState.selected-count == 0 ? "请勾选要删除的内容。" : !WatermarkState.after || !root.ready ? "请先预览“删除后”再另存。" : "将从所有涉及的页面删除勾选内容。") ;
+            }
+            Action {
+                width: 132px; primary: true; label: "另存为 PDF";
+                enabled: root.idle && WatermarkState.after && root.ready && WatermarkState.selected-count > 0;
+                invoked => { WatermarkState.save(); }
+            }
+        }
+        if WatermarkState.message != "": HorizontalLayout {
+            height: 52px; spacing: 8px;
+            Text {
+                text: WatermarkState.failed ? "操作失败" : "保存结果"; font-weight: 600; vertical-alignment: center;
+                color: WatermarkState.failed ? #92392d : #126d68;
+            }
+            TextEdit {
+                min-width: 0px; horizontal-stretch: 1; text: WatermarkState.message; read-only: true; wrap: char-wrap;
+                font-size: 13px; accessible-label: WatermarkState.failed ? "失败原因" : "保存结果";
+            }
+        }
+    }
+}

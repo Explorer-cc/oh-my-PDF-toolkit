@@ -1,0 +1,18 @@
+import { ScanStudio, ScanView } from "../enhance/studio.slint";
+
+export global SimulateState {
+    in property <ScanView> view;
+    in-out property <string> ranges;
+    callback command(string,int);
+    callback adjust(string,int);
+    callback region(float,float,float,float);
+}
+export component SimulateWorkspace inherits ScanStudio {
+    feature: "simulate";
+    description: "模拟纸张底色、噪点与倾斜。预览及输出使用相同的每页倾斜角。结果为图片型 PDF。";
+    view: SimulateState.view;
+    ranges <=> SimulateState.ranges;
+    command(cmd,param) => { SimulateState.command(cmd,param); }
+    adjust(id,v) => { SimulateState.adjust(id,v); }
+    region(x1,y1,x2,y2) => { SimulateState.region(x1,y1,x2,y2); }
+}

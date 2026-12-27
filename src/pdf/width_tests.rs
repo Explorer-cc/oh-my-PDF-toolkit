@@ -31,8 +31,18 @@ fn mixed(dir: &Path) -> PathBuf {
     } ] });
     let json = dir.join("input.json");
     fs::write(&json, serde_json::to_vec(&data).unwrap()).unwrap();
-    let result = qpdf_command().unwrap().arg("--json-input").arg(&json).arg(&input).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let result = qpdf_command()
+        .unwrap()
+        .arg("--json-input")
+        .arg(&json)
+        .arg(&input)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     input
 }
 
@@ -44,7 +54,10 @@ fn widest_preserves_aspect_order_vector_content_and_annotation_alignment() {
     let out = dir.path().join("结果.pdf");
     let widths = inspect(&input).unwrap();
     assert_eq!(widths.points, [100., 200., 400., 160.]);
-    assert_eq!(widths.changes(widths.widest), "放大 3 页，缩小 0 页，1 页保持原尺寸。");
+    assert_eq!(
+        widths.changes(widths.widest),
+        "放大 3 页，缩小 0 页，1 页保持原尺寸。"
+    );
     execute(&input, &out, Target::Widest).unwrap();
     assert_eq!(fs::read(&input).unwrap(), original);
     let document = Document::open(&out).unwrap();
@@ -56,7 +69,11 @@ fn widest_preserves_aspect_order_vector_content_and_annotation_alignment() {
     for (page, w, h) in [(0, 100, 200), (1, 200, 100)] {
         let red_pixels = |doc: &Document| {
             let image = doc.render(page, w, h).unwrap();
-            image.pixels().enumerate().filter_map(|(i, rgb)| (rgb.0 == [255, 0, 0]).then_some(i)).collect::<Vec<_>>()
+            image
+                .pixels()
+                .enumerate()
+                .filter_map(|(i, rgb)| (rgb.0 == [255, 0, 0]).then_some(i))
+                .collect::<Vec<_>>()
         };
         let red = red_pixels(&document);
         assert_eq!(red.len(), 30 * 60);
@@ -65,20 +82,39 @@ fn widest_preserves_aspect_order_vector_content_and_annotation_alignment() {
     let pdf = read_pdf(qpdf_command().unwrap().arg(&out)).unwrap();
     let objects = Objects(&pdf["qpdf"][1]);
     let first = objects.resolve(&pdf["pages"][0]["object"]);
-    assert_eq!(objects.bounds(&first["/TrimBox"]).unwrap(), [100.,140.,460.,900.]);
+    assert_eq!(
+        objects.bounds(&first["/TrimBox"]).unwrap(),
+        [100., 140., 460., 900.]
+    );
     let annotation = objects.resolve(&first["/Annots"][0]);
-    assert_eq!(objects.bounds(&annotation["/Rect"]).unwrap(), [160.,280.,280.,520.]);
+    assert_eq!(
+        objects.bounds(&annotation["/Rect"]).unwrap(),
+        [160., 280., 280., 520.]
+    );
     assert_eq!(annotation["/QuadPoints"][1].as_f64(), Some(520.));
-    let streams = qpdf_command().unwrap().arg(&out).args(["--stream-data=uncompress", "--object-streams=disable", "-"]).output().unwrap();
+    let streams = qpdf_command()
+        .unwrap()
+        .arg(&out)
+        .args(["--stream-data=uncompress", "--object-streams=disable", "-"])
+        .output()
+        .unwrap();
     let text = b"(Keep me) Tj";
-    assert!(streams.stdout.windows(text.len()).any(|bytes| bytes == text));
+    assert!(
+        streams
+            .stdout
+            .windows(text.len())
+            .any(|bytes| bytes == text)
+    );
 }
 
 #[test]
 fn narrower_and_custom_targets_shrink_or_enlarge_as_needed() {
     let dir = tempdir().unwrap();
     let input = mixed(dir.path());
-    for (name, mode, width) in [("narrow", Target::Narrowest, 100.), ("custom", Target::Millimeters(63.5), 180.)] {
+    for (name, mode, width) in [
+        ("narrow", Target::Narrowest, 100.),
+        ("custom", Target::Millimeters(63.5), 180.),
+    ] {
         let out = dir.path().join(format!("{name}.pdf"));
         execute(&input, &out, mode).unwrap();
         let widths = inspect(&out).unwrap();
@@ -98,7 +134,10 @@ fn reopening_a_fractional_width_does_not_rescale_the_result() {
     execute(&input, &first, mode).unwrap();
     let widths = inspect(&first).unwrap();
     assert!(widths.uniform());
-    assert_eq!(widths.changes(widths.target(mode).unwrap()), "所有页面都已等宽，无需缩放。");
+    assert_eq!(
+        widths.changes(widths.target(mode).unwrap()),
+        "所有页面都已等宽，无需缩放。"
+    );
     execute(&first, &second, Target::Widest).unwrap();
     assert_eq!(fs::read(&first).unwrap(), fs::read(&second).unwrap());
 }
@@ -131,4 +170,35 @@ fn rejects_invalid_measurements_without_creating_output() {
     fs::write(input.as_path(), b"%PDF-1.7\ntruncated").unwrap();
     assert!(execute(&input, &out, Target::Widest).is_err());
     assert!(!out.exists());
+}
+
+#[test]
+fn height_and_paper_use_rotated_visible_bounds() {
+    let temp = tempdir().unwrap();
+    let source = mixed(temp.path());
+    for (i, mode) in [
+        Target::Height(127.),
+        Target::Paper {
+            width: 127.,
+            height: 254.,
+            orientation: 0,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = temp.path().join(format!("s{i}.pdf"));
+        execute(&source, &out, mode).unwrap();
+        let doc = Document::open(&out).unwrap();
+        for page in 0..4 {
+            let (w, h) = doc.size(page).unwrap();
+            if i == 0 {
+                assert!((h - 360.).abs() < 0.01);
+            } else if page == 0 {
+                assert_eq!((w, h), (360., 720.));
+            } else {
+                assert_eq!((w, h), (720., 360.));
+            }
+        }
+    }
 }

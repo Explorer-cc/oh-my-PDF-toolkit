@@ -1,4 +1,4 @@
-import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 import { Action, EmptyFileList, FileRowAction } from "../../../ui/file-list-actions.slint";
 import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
 
@@ -6,6 +6,8 @@ export struct MergeRow {
     name: string,
     path: string,
     pages: string,
+    reversed: bool,
+    picture: bool,
 }
 
 export global MergeState {
@@ -15,6 +17,9 @@ export global MergeState {
     in property <bool> saved;
     in property <string> warning;
     in property <string> error;
+    in property <bool> collate;
+    callback toggle-collate();
+    callback toggle-reverse(int);
     callback add-files();
     callback move-file(int, int);
     callback reverse-files();
@@ -37,7 +42,7 @@ component FileRow inherits Rectangle {
     in property <int> index;
     private property <string> stored-pages: root.file.pages;
     height: 62px;
-    background: mod(index, 2) == 0 ? #fefefc : #f7f9f6;
+    background: drag.pressed ? #cde6de : mod(index, 2) == 0 ? #fefefc : #f7f9f6;
     // A delegate can be reused for another file after a move or a scroll.
     changed stored-pages => { if range-field.text != root.stored-pages { range-field.text = root.stored-pages; } }
     HorizontalLayout {
@@ -60,14 +65,19 @@ component FileRow inherits Rectangle {
             Text { text: root.file.name; overflow: elide; color: #192e31; font-size: 14px; font-weight: 600; }
             Text { text: root.file.path; overflow: elide; color: #596d67; font-size: 11px; }
         }
+        reverse-control := Button {
+            width: 72px;
+            text: root.file.reversed ? "✓ 倒序" : "倒序"; enabled: !MergeState.running && !root.file.picture;
+            clicked => { MergeState.toggle-reverse(root.index); }
+        }
         range-field := LineEdit {
             width: root.width > 680px ? 124px : 86px;
             height: 32px;
             text: root.stored-pages;
-            placeholder-text: "全部页";
+            placeholder-text: root.file.picture ? "A4 · 图片" : "全部页";
             accessible-label: root.file.name + " 的页码范围";
             font-size: 13px;
-            enabled: !MergeState.running;
+            enabled: !MergeState.running && !root.file.picture;
             edited(value) => { MergeState.edit-pages(root.index, value); }
         }
         FileRowAction {
@@ -86,6 +96,23 @@ component FileRow inherits Rectangle {
             invoked => { MergeState.remove-file(root.index); }
         }
     }
+    drag := TouchArea {
+        accessible-role: list-item;
+        accessible-label: "第 " + (root.index + 1) + " 份文件拖动排序";
+        accessible-enabled: self.enabled;
+        x: 0px; width: max(40px,reverse-control.x - 4px); height: parent.height;
+        enabled: !MergeState.running; mouse-cursor: move;
+        private property <int> target: max(0,min(MergeState.files.length - 1,root.index + Math.floor(self.mouse-y / root.height)));
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && event.button == PointerEventButton.left && self.target != root.index {
+                MergeState.move-file(root.index,self.target);
+            }
+        }
+    }
+    if drag.pressed: Rectangle {
+        x: 6px; y: 4px; width: drag.width - 8px; height: parent.height - 8px; background: #cde6de;
+        Text { text: "移到第 " + (drag.target + 1) + " 位"; color: #126d68; horizontal-alignment: center; vertical-alignment: center; }
+    }
 }
 
 export component MergeWorkspace inherits Rectangle {
@@ -102,7 +129,7 @@ export component MergeWorkspace inherits Rectangle {
             horizontal-stretch: 1;
             vertical-stretch: 0;
             Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
-            Text { text: "把多个文档按顺序合成一份 PDF。"; color: #52655f; font-size: 14px; }
+            Text { text: "拖动文件名调序，图片等比居中放入 A4。勾选倒序可反转该份文件的选页顺序。"; color: #52655f; font-size: 14px; }
         }
         Panel {
             vertical-stretch: 1;
@@ -114,7 +141,7 @@ export component MergeWorkspace inherits Rectangle {
                     height: 36px;
                     spacing: 10px;
                     Text { text: "01"; color: #26746a; font-size: 13px; font-weight: 700; vertical-alignment: center; }
-                    Text { text: "文件顺序"; color: #192e31; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+                    CheckBox { text: "交替合并"; checked: MergeState.collate; enabled: !MergeState.running; toggled => { MergeState.toggle-collate(); } }
                     Text { text: "共 \{MergeState.files.length} 份"; color: #5a7068; font-size: 12px; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
                     if MergeState.files.length > 0 : Action {
@@ -133,7 +160,7 @@ export component MergeWorkspace inherits Rectangle {
                         invoked => { MergeState.add-files(); }
                     }
                 }
-                if MergeState.files.length > 0 : Text { text: "页码留空表示全部页，也可以输入 2,5,8-12。"; color: #5a6c65; font-size: 12px; }
+                if MergeState.files.length > 0 : Text { text: MergeState.collate ? "按文件轮流取页，已取完的文件自动跳过。页码留空表示全部。" : "页码留空表示全部页，也可以输入 2,5,8-12。"; color: #5a6c65; font-size: 12px; }
                 Rectangle {
                     vertical-stretch: 1;
                     min-height: 72px;
@@ -141,7 +168,7 @@ export component MergeWorkspace inherits Rectangle {
                     border-radius: 7px;
                     clip: true;
                     if MergeState.files.length == 0 : EmptyFileList {
-                        label: "添加 PDF 文件"; hint: "可一次选择多份 PDF"; running: MergeState.running;
+                        label: "添加文件"; hint: "可混选 PDF、PNG、JPEG"; running: MergeState.running;
                         add => { MergeState.add-files(); }
                     }
                     if MergeState.files.length > 0 : ListView {

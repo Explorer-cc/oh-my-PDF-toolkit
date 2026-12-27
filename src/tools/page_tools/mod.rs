@@ -1,3 +1,4 @@
+pub(super) mod editor;
 use rfd::FileDialog;
 use std::{cell::RefCell, path::PathBuf};
 
@@ -37,7 +38,7 @@ impl Paths {
 // Slint generates distinct Rust types for the three globals. Bind identical events
 // once, with the originating global fixed at compile time (never the active card).
 macro_rules! bind_page_tool {
-    ($state:ident, $kind:ident, $name:literal $(, $configure:path, $set_count:ident)?) => {
+    ($state:ident, $kind:ident, $name:literal $(, $configure:path, $set_count:ident)? $(; $method:ident)?) => {
         pub(crate) fn bind(window: &crate::AppWindow) {
             use crate::{jobs, pdf::page_ops::{self, Operation}, $state};
             use slint::ComponentHandle;
@@ -101,10 +102,18 @@ macro_rules! bind_page_tool {
                     if state.get_running() { return; }
                     let Some((source, output)) = paths.snapshot() else { return };
                     let selector = state.get_selector().to_string();
+                    let how=page_ops::SplitBy::Ranges;
+                    $(let how=match state.$method() {
+                        1=>page_ops::SplitBy::Fixed, 2=>page_ops::SplitBy::Singles,
+                        3=>page_ops::SplitBy::Parity, 4=>page_ops::SplitBy::Lines, _=>how,
+                    };)?
                     state.set_running(true);
                     state.set_failed(false);
                     state.set_message("正在写入 PDF…".into());
-                    if let Err(e) = jobs::run(win.as_weak(), move || page_ops::execute(Operation::$kind, &source, &selector, &output), |win, result| {
+                    if let Err(e) = jobs::run(win.as_weak(), move || match how {
+                        page_ops::SplitBy::Ranges => page_ops::execute(Operation::$kind,&source,&selector,&output),
+                        _ => page_ops::execute_with(Operation::$kind,&source,&selector,&output,how)
+                    }, |win, result| {
                         let state = win.global::<$state>();
                         state.set_running(false);
                         state.set_failed(result.is_err());

@@ -1,0 +1,81 @@
+import { CheckBox, LineEdit, ListView, SpinBox, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Section, Action } from "../page_tools/workspace.slint";
+
+export struct ChapterRow {idx:int, label:string, depth:int, span:string, active:bool, chosen:bool}
+export global BookmarkSplitState {
+    in property<string> source;
+    in property<string> message;
+    in property<[ChapterRow]> rows;
+    in property<int> count;
+    in property<bool> busy;
+    in-out property<bool> numbered:true;
+    in-out property<bool> hierarchy:true;
+    in-out property<int> depth:1;
+    callback choose();
+    callback auto(int);
+    callback check(int,bool);
+    callback save();
+}
+
+export component BookmarkSplitWorkspace inherits Rectangle {
+    in property <string> title;
+    private property<bool> ready: !BookmarkSplitState.busy && BookmarkSplitState.rows.length>0;
+    WorkspaceLayout {
+        padding-bottom:16px; spacing:10px;
+        Text { text:root.title; font-size:27px; font-weight:700; color:#192e31; }
+        Text { text:"每个选中的书签生成一份 PDF。父章节包含下级章节，同页起始的章节可能共享页面。"; wrap:word-wrap; color:#52655f; font-size:14px; }
+        HorizontalLayout {
+            height:35px; spacing:8px;
+            LineEdit { min-width:0px; horizontal-stretch:1; read-only:true; text:BookmarkSplitState.source; placeholder-text:"选择带有书签的 PDF"; }
+            Action {label:"选择 PDF"; width:108px; enabled:!BookmarkSplitState.busy; invoked=>{BookmarkSplitState.choose();}}
+        }
+        Section {
+            vertical-stretch:1;
+            VerticalLayout {
+                padding:12px; spacing:8px;
+                HorizontalLayout {
+                    height:32px; spacing:8px;
+                    Text {text:"选择至第";vertical-alignment:center;color:#264740;}
+                    SpinBox {minimum:1;maximum:48;value <=> BookmarkSplitState.depth; enabled:root.ready; width:88px;}
+                    Text {text:"级";vertical-alignment:center;color:#264740;}
+                    Action {label:"按层级勾选"; width:102px; enabled:root.ready; invoked=>{BookmarkSplitState.auto(BookmarkSplitState.depth);}}
+                    Rectangle {horizontal-stretch:1;}
+                    Action {label:"全选";width:65px;enabled:root.ready;invoked=>{BookmarkSplitState.auto(48);}}
+                    Action {label:"清空";width:65px;enabled:root.ready;invoked=>{BookmarkSplitState.auto(0);}}
+                }
+                Rectangle {
+                    vertical-stretch:1; clip:true;
+                    ListView {
+                        for item in BookmarkSplitState.rows: Rectangle {
+                            width:parent.width; height:36px;
+                            background: item.chosen ? #e7f3ee : transparent;
+                            HorizontalLayout {
+                                padding-left: 6px + min(10,item.depth - 1)*14px; padding-right:10px; spacing:8px;
+                                CheckBox {width:26px; enabled:root.ready && item.active; accessible-label:"勾选章节 " + item.label; checked:item.chosen; toggled=>{BookmarkSplitState.check(item.idx,self.checked);}}
+                                Rectangle {
+                                    horizontal-stretch:1;
+                                    Text {text:item.label; vertical-alignment:center; overflow:elide; color:#203d38; font-size:14px;}
+                                    TouchArea {enabled:root.ready && item.active;clicked=>{BookmarkSplitState.check(item.idx,!item.chosen);}}
+                                }
+                                Text {text:item.span; vertical-alignment:center; color:#52655f; font-size:13px;}
+                            }
+                        }
+                    }
+                    if BookmarkSplitState.rows.length==0: Text {text:"书签、层级和原页码将在这里显示";color:#52655f;horizontal-alignment:center;vertical-alignment:center;}
+                }
+                HorizontalLayout {
+                    height:32px; spacing:16px;
+                    CheckBox {text:"文件名前加序号"; checked <=> BookmarkSplitState.numbered; enabled:root.ready;}
+                    CheckBox {text:"文件名包含上级标题"; checked <=> BookmarkSplitState.hierarchy; enabled:root.ready;}
+                    Text {text:"已选 \{BookmarkSplitState.count} 份"; horizontal-stretch:1;horizontal-alignment:right;vertical-alignment:center;color:#126d68;font-weight:600;}
+                }
+            }
+        }
+        HorizontalLayout {
+            height:80px;spacing:10px;
+            TextEdit {read-only:true;min-width:0px; horizontal-stretch:1; text:BookmarkSplitState.busy ? "正在处理…" : BookmarkSplitState.message;}
+            Action {primary:true;label:"选择目录并拆分";width:146px;height:42px;enabled:root.ready && BookmarkSplitState.count>0;invoked=>{BookmarkSplitState.save();}}
+        }
+    }
+}

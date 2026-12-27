@@ -18,6 +18,12 @@ pub(crate) enum Target {
     Widest,
     Narrowest,
     Millimeters(f64),
+    Height(f64),
+    Paper {
+        width: f64,
+        height: f64,
+        orientation: i32,
+    },
 }
 
 pub(crate) fn mm(points: f64) -> String {
@@ -50,8 +56,15 @@ impl Widths {
         match mode {
             Target::Widest => Ok(self.widest),
             Target::Narrowest => Ok(self.narrowest),
-            Target::Millimeters(n) if (1.0..=5080.0).contains(&n) => Ok(n * POINTS_PER_MM),
-            Target::Millimeters(_) => Err("请输入 1 到 5080 之间的毫米数，可带小数。".into()),
+            Target::Height(n) | Target::Millimeters(n) if (1.0..=5080.0).contains(&n) => {
+                Ok(n * POINTS_PER_MM)
+            }
+            Target::Paper { width, height, .. }
+                if [width, height].iter().all(|v| (1.0..=5080.0).contains(v)) =>
+            {
+                Ok(width * POINTS_PER_MM)
+            }
+            _ => Err("请输入 1 到 5080 之间的毫米数，可带小数。".into()),
         }
     }
 
@@ -80,14 +93,24 @@ fn check(result: &Output) -> Result<bool, String> {
     match result.status.code() {
         Some(0) => Ok(false),
         Some(3) => Ok(true),
-        _ => Err(format!("无法处理 PDF：{}", String::from_utf8_lossy(&result.stderr).trim())),
+        _ => Err(format!(
+            "无法处理 PDF：{}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        )),
     }
 }
 
-fn read_pdf(command: &mut Command) -> Result<Value, String> {
-    let result = command.args([
-        "--json=2", "--json-key=pages", "--json-key=qpdf", "--json-stream-data=none", "--decode-level=none",
-    ]).output().map_err(|e| format!("无法读取 PDF：{e}"))?;
+pub(crate) fn read_pdf(command: &mut Command) -> Result<Value, String> {
+    let result = command
+        .args([
+            "--json=2",
+            "--json-key=pages",
+            "--json-key=qpdf",
+            "--json-stream-data=none",
+            "--decode-level=none",
+        ])
+        .output()
+        .map_err(|e| format!("无法读取 PDF：{e}"))?;
     check(&result)?;
     serde_json::from_slice(&result.stdout).map_err(|e| format!("无法读取 PDF 页面信息：{e}"))
 }
@@ -103,17 +126,17 @@ pub(crate) fn inspect(source: &Path) -> Result<Widths, String> {
     measurements(&read_pdf(command.arg(path))?)
 }
 
-struct Objects<'a>(&'a Value);
+pub(crate) struct Objects<'a>(pub(crate) &'a Value);
 
 impl<'a> Objects<'a> {
-    fn resolve(&self, value: &'a Value) -> &'a Value {
+    pub(crate) fn resolve(&self, value: &'a Value) -> &'a Value {
         match value.as_str() {
             Some(id) if id.ends_with(" R") => &self.0[format!("obj:{id}")]["value"],
             _ => value,
         }
     }
 
-    fn inherited(&self, mut node: &'a Value, key: &str) -> Result<&'a Value, String> {
+    pub(crate) fn inherited(&self, mut node: &'a Value, key: &str) -> Result<&'a Value, String> {
         // A page can inherit its boxes and rotation from different page tree nodes.
         for _ in 0..=self.0.as_object().map_or(0, Map::len) {
             let value = self.resolve(&node[key]);
@@ -126,10 +149,12 @@ impl<'a> Objects<'a> {
     }
 
     fn number(&self, value: &'a Value) -> Result<f64, String> {
-        self.resolve(value).as_f64().ok_or_else(|| "页面坐标或尺寸无效。".into())
+        self.resolve(value)
+            .as_f64()
+            .ok_or_else(|| "页面坐标或尺寸无效。".into())
     }
 
-    fn unit(&self, page: &'a Value) -> Result<f64, String> {
+    pub(crate) fn unit(&self, page: &'a Value) -> Result<f64, String> {
         if page["/UserUnit"].is_null() {
             return Ok(1.0);
         }
@@ -140,15 +165,20 @@ impl<'a> Objects<'a> {
         Ok(unit)
     }
 
-    fn bounds(&self, value: &'a Value) -> Result<[f64; 4], String> {
+    pub(crate) fn bounds(&self, value: &'a Value) -> Result<[f64; 4], String> {
         let [x1, y1, x2, y2] = value.as_array().map(Vec::as_slice).unwrap_or_default() else {
             return Err("缺少有效的页面边界。".into());
         };
-        let (x1, y1, x2, y2) = (self.number(x1)?, self.number(y1)?, self.number(x2)?, self.number(y2)?);
+        let (x1, y1, x2, y2) = (
+            self.number(x1)?,
+            self.number(y1)?,
+            self.number(x2)?,
+            self.number(y2)?,
+        );
         Ok([x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2)])
     }
 
-    fn width(&self, page: &'a Value) -> Result<f64, String> {
+    pub(crate) fn geometry(&self, page: &'a Value) -> Result<([f64; 4], usize), String> {
         let mut area = self.bounds(self.inherited(page, "/MediaBox")?)?;
         let crop = self.inherited(page, "/CropBox")?;
         if !crop.is_null() {
@@ -159,7 +189,11 @@ impl<'a> Objects<'a> {
             }
         }
         let rotate = self.inherited(page, "/Rotate")?;
-        let rotation = if rotate.is_null() { 0.0 } else { self.number(rotate)? };
+        let rotation = if rotate.is_null() {
+            0.0
+        } else {
+            self.number(rotate)?
+        };
         if rotation % 90.0 != 0.0 {
             return Err("页面旋转角度必须是 90 度的整数倍。".into());
         }
@@ -168,22 +202,34 @@ impl<'a> Objects<'a> {
         if area[2] <= area[0] || area[3] <= area[1] || !width.is_finite() || width <= 0.0 {
             return Err("页面没有有效的可见区域。".into());
         }
-        Ok(width)
+        Ok((area, axis))
     }
 
     fn scaled(&self, coords: &'a Value, scale: f64) -> Result<Value, String> {
         let coords = self.resolve(coords).as_array().ok_or("页面坐标无效。")?;
-        coords.iter().map(|v| {
-            let n = self.number(v)? * scale;
-            if !n.is_finite() {
-                return Err("缩放后的页面尺寸过大。".into());
-            }
-            Ok(Value::from(n))
-        }).collect::<Result<Vec<_>, _>>().map(Value::Array)
+        coords
+            .iter()
+            .map(|v| {
+                let n = self.number(v)? * scale;
+                if !n.is_finite() {
+                    return Err("缩放后的页面尺寸过大。".into());
+                }
+                Ok(Value::from(n))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array)
     }
 
-    fn annotations(&self, page: &'a Value, updated: &mut Value, scale: f64, patch: &mut Map<String, Value>) -> Result<(), String> {
-        let Some(annots) = self.resolve(&page["/Annots"]).as_array() else { return Ok(()) };
+    pub(crate) fn annotations(
+        &self,
+        page: &'a Value,
+        updated: &mut Value,
+        scale: f64,
+        patch: &mut Map<String, Value>,
+    ) -> Result<(), String> {
+        let Some(annots) = self.resolve(&page["/Annots"]).as_array() else {
+            return Ok(());
+        };
         let mut entries = Vec::with_capacity(annots.len());
         for entry in annots {
             let original = self.resolve(entry);
@@ -198,7 +244,12 @@ impl<'a> Objects<'a> {
                 }
             }
             if let Some(lines) = self.resolve(&original["/InkList"]).as_array() {
-                annot["/InkList"] = Value::Array(lines.iter().map(|line| self.scaled(line, scale)).collect::<Result<_, _>>()?);
+                annot["/InkList"] = Value::Array(
+                    lines
+                        .iter()
+                        .map(|line| self.scaled(line, scale))
+                        .collect::<Result<_, _>>()?,
+                );
             }
             // Keep indirect identities so form fields and popups still point to the same annotation.
             if let Some(id) = entry.as_str() {
@@ -213,18 +264,28 @@ impl<'a> Objects<'a> {
     }
 }
 
-fn pages(pdf: &Value) -> Result<&[Value], String> {
-    pdf["pages"].as_array().filter(|pages| !pages.is_empty()).map(Vec::as_slice)
+pub(crate) fn pages(pdf: &Value) -> Result<&[Value], String> {
+    pdf["pages"]
+        .as_array()
+        .filter(|pages| !pages.is_empty())
+        .map(Vec::as_slice)
         .ok_or_else(|| "PDF 中没有可处理的页面。".into())
 }
 
 fn measurements(pdf: &Value) -> Result<Widths, String> {
     let objects = Objects(&pdf["qpdf"][1]);
     let pages = pages(pdf)?;
-    let mut widths = Widths { points: Vec::with_capacity(pages.len()), narrowest: f64::INFINITY, widest: 0.0 };
+    let mut widths = Widths {
+        points: Vec::with_capacity(pages.len()),
+        narrowest: f64::INFINITY,
+        widest: 0.0,
+    };
     for (index, info) in pages.iter().enumerate() {
-        let width = objects.width(objects.resolve(&info["object"]))
+        let page = objects.resolve(&info["object"]);
+        let (area, axis) = objects
+            .geometry(page)
             .map_err(|e| format!("第 {} 页：{e}", index + 1))?;
+        let width = (area[axis + 2] - area[axis]) * objects.unit(page)?;
         widths.points.push(width);
         widths.narrowest = widths.narrowest.min(width);
         widths.widest = widths.widest.max(width);
@@ -232,33 +293,65 @@ fn measurements(pdf: &Value) -> Result<Widths, String> {
     Ok(widths)
 }
 
-fn object(value: Value) -> Value {
+pub(crate) fn object(value: Value) -> Value {
     Value::Object(Map::from_iter([("value".into(), value)]))
 }
 
-fn stream(data: &str) -> Value {
+pub(crate) fn stream(data: &str) -> Value {
     json!({"stream": {"dict": {}, "data": STANDARD.encode(data)}})
 }
 
-fn patch(pdf: &Value, widths: &Widths, target: f64) -> Result<Option<Value>, String> {
+fn patch(pdf: &Value, widths: &Widths, target: f64, mode: Target) -> Result<Option<Value>, String> {
     let header = &pdf["qpdf"][0];
     let objects = Objects(&pdf["qpdf"][1]);
     let mut changes = Map::new();
-    let end_id = header["maxobjectid"].as_u64().ok_or("无法分配 PDF 对象编号。")? + 1;
+    let end_id = header["maxobjectid"]
+        .as_u64()
+        .ok_or("无法分配 PDF 对象编号。")?
+        + 1;
     let end = format!("{end_id} 0 R");
     let mut next = end_id;
     for (info, &width) in pages(pdf)?.iter().zip(&widths.points) {
         let id = info["object"].as_str().ok_or("缺少 PDF 页面编号。")?;
         let page = objects.resolve(&info["object"]);
         let unit = objects.unit(page)?;
-        if same_width(width, target) && unit == 1.0 {
+        let (area, axis) = objects.geometry(page)?;
+        let height = (area[3 - axis] - area[1 - axis]) * unit;
+        let (ratio, paper) = match mode {
+            Target::Height(_) => (target / height, None),
+            Target::Paper {
+                height: h,
+                orientation,
+                ..
+            } => {
+                let mut size = [target, h * POINTS_PER_MM];
+                let landscape = match orientation {
+                    1 => false,
+                    2 => true,
+                    _ => width > height,
+                };
+                if (size[0] > size[1]) != landscape {
+                    size.swap(0, 1);
+                }
+                let ratio = (size[0] / width).min(size[1] / height);
+                if axis == 1 {
+                    size.swap(0, 1);
+                }
+                (ratio, Some(size))
+            }
+            _ => (target / width, None),
+        };
+        if paper.is_none() && same_width(ratio, 1.) && unit == 1.0 {
             continue;
         }
         // Normalize UserUnit to points. Scaling the box origins as well as the content
         // keeps offset crops aligned, including on rotated pages.
-        let scale = target / width * unit;
+        let scale = ratio * unit;
         let mut updated = page.clone();
-        updated.as_object_mut().ok_or("无法读取 PDF 页面字典。")?.remove("/UserUnit");
+        updated
+            .as_object_mut()
+            .ok_or("无法读取 PDF 页面字典。")?
+            .remove("/UserUnit");
         for key in ["/MediaBox", "/CropBox", "/BleedBox", "/TrimBox", "/ArtBox"] {
             let value = if matches!(key, "/MediaBox" | "/CropBox") {
                 objects.inherited(page, key)?
@@ -269,15 +362,40 @@ fn patch(pdf: &Value, widths: &Widths, target: f64) -> Result<Option<Value>, Str
                 updated[key] = objects.scaled(value, scale)?;
             }
         }
+        // Expand boxes about the visible center, preserving the annotation coordinates.
+        let mut clip = String::new();
+        if let Some([w, h]) = paper {
+            let cx = (area[0] + area[2]) * scale / 2.;
+            let cy = (area[1] + area[3]) * scale / 2.;
+            let bounds = json!([cx - w / 2., cy - h / 2., cx + w / 2., cy + h / 2.]);
+            for key in ["/MediaBox", "/CropBox", "/TrimBox", "/BleedBox", "/ArtBox"] {
+                if matches!(key, "/MediaBox" | "/CropBox") || !updated[key].is_null() {
+                    updated[key] = bounds.clone();
+                }
+            }
+            clip = format!(
+                "{} {} {} {} re W n\n",
+                area[0],
+                area[1],
+                area[2] - area[0],
+                area[3] - area[1]
+            );
+        }
         objects.annotations(page, &mut updated, scale, &mut changes)?;
         // Wrap the whole contents array once. Original streams may be shared across pages.
-        if let Some(contents) = info["contents"].as_array().filter(|items| !items.is_empty()) {
+        if let Some(contents) = info["contents"]
+            .as_array()
+            .filter(|items| !items.is_empty())
+        {
             if next == end_id {
                 changes.insert(format!("obj:{end}"), stream("\nQ\n"));
             }
             next += 1;
             let start = format!("{next} 0 R");
-            changes.insert(format!("obj:{start}"), stream(&format!("q\n{scale} 0 0 {scale} 0 0 cm\n")));
+            changes.insert(
+                format!("obj:{start}"),
+                stream(&format!("q\n{scale} 0 0 {scale} 0 0 cm\n{clip}")),
+            );
             let mut wrapped = Vec::with_capacity(contents.len() + 2);
             wrapped.push(Value::String(start));
             wrapped.extend_from_slice(contents);
@@ -294,15 +412,21 @@ fn patch(pdf: &Value, widths: &Widths, target: f64) -> Result<Option<Value>, Str
     Ok(Some(update))
 }
 
-fn rewrite(dir: &Path, update: Value, file: File) -> Result<Option<String>, String> {
-    let mut writer = BufWriter::new(File::create_new(dir.join("update.json"))
-        .map_err(|e| format!("无法创建临时文件：{e}"))?);
+pub(crate) fn rewrite(dir: &Path, update: Value, file: File) -> Result<Option<String>, String> {
+    let mut writer = BufWriter::new(
+        File::create_new(dir.join("update.json")).map_err(|e| format!("无法创建临时文件：{e}"))?,
+    );
     serde_json::to_writer(&mut writer, &update).map_err(|e| format!("无法写入页面信息：{e}"))?;
-    writer.flush().map_err(|e| format!("无法写入页面信息：{e}"))?;
+    writer
+        .flush()
+        .map_err(|e| format!("无法写入页面信息：{e}"))?;
     drop(writer);
     drop(update);
-    let result = qpdf_command()?.current_dir(dir)
-        .args(["source.pdf", "--update-from-json=update.json", "-"]).stdout(file).output()
+    let result = qpdf_command()?
+        .current_dir(dir)
+        .args(["source.pdf", "--update-from-json=update.json", "-"])
+        .stdout(file)
+        .output()
         .map_err(|e| format!("无法保存 PDF：{e}"))?;
     Ok(check(&result)?.then(|| String::from_utf8_lossy(&result.stderr).trim().to_owned()))
 }
@@ -314,11 +438,14 @@ pub(crate) fn execute(source: &Path, output: &Path, mode: Target) -> Result<Stri
     let pdf = read_pdf(command.current_dir(dir.path()).arg("source.pdf"))?;
     let widths = measurements(&pdf)?;
     let target = widths.target(mode)?;
-    let update = patch(&pdf, &widths, target)?;
+    let update = patch(&pdf, &widths, target, mode)?;
     drop(pdf);
     let staged = NamedTempFile::new_in(output.parent().unwrap_or(Path::new(".")))
         .map_err(|e| format!("无法创建输出文件：{e}"))?;
-    let mut file = staged.as_file().try_clone().map_err(|e| format!("无法写入输出文件：{e}"))?;
+    let mut file = staged
+        .as_file()
+        .try_clone()
+        .map_err(|e| format!("无法写入输出文件：{e}"))?;
     let warning = if let Some(update) = update {
         rewrite(dir.path(), update, file)?
     } else {
@@ -328,8 +455,19 @@ pub(crate) fn execute(source: &Path, output: &Path, mode: Target) -> Result<Stri
             .map_err(|e| format!("无法另存 PDF：{e}"))?;
         None
     };
-    staged.persist_noclobber(output).map_err(|e| format!("无法另存为新文件：{}", e.error))?;
-    let mut message = format!("已保存 {} 页，页宽为 {}。{}", widths.len(), mm(target), widths.changes(target));
+    staged
+        .persist_noclobber(output)
+        .map_err(|e| format!("无法另存为新文件：{}", e.error))?;
+    let mut message = match mode {
+        Target::Height(_) => format!("已保存 {} 页，页高为 {}。", widths.len(), mm(target)),
+        Target::Paper { .. } => format!("已按指定纸张等比居中保存 {} 页。", widths.len()),
+        _ => format!(
+            "已保存 {} 页，页宽为 {}。{}",
+            widths.len(),
+            mm(target),
+            widths.changes(target)
+        ),
+    };
     if let Some(warning) = warning {
         message.push_str("\nqpdf 警告：");
         message.push_str(&warning);

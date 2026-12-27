@@ -1,9 +1,17 @@
 pub(crate) mod extract_rule;
+#[cfg(test)]
+pub(crate) mod fixture;
 pub(crate) mod ghostscript;
+pub(crate) mod marks;
+pub(crate) mod page_edit;
 pub(crate) mod page_ops;
 pub(crate) mod password;
+pub(crate) mod pictures;
 pub(crate) mod raster_pdf;
 pub(crate) mod render;
+pub(crate) mod scans;
+pub(crate) mod structure;
+pub(crate) mod watermark;
 pub(crate) mod width;
 
 use std::borrow::Cow;
@@ -64,9 +72,13 @@ fn source_snapshot(source: &Path) -> Result<tempfile::TempDir, String> {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    let directory = builder.prefix("pdf-toolkit-").tempdir().map_err(|e| format!("无法创建临时目录：{e}"))?;
+    let directory = builder
+        .prefix("pdf-toolkit-")
+        .tempdir()
+        .map_err(|e| format!("无法创建临时目录：{e}"))?;
     let mut input = File::open(source).map_err(|e| format!("无法打开输入文件：{e}"))?;
-    let mut snapshot = File::create_new(directory.path().join("source.pdf")).map_err(|e| format!("无法创建临时文件：{e}"))?;
+    let mut snapshot = File::create_new(directory.path().join("source.pdf"))
+        .map_err(|e| format!("无法创建临时文件：{e}"))?;
     io::copy(&mut input, &mut snapshot).map_err(|e| format!("无法读取输入文件：{e}"))?;
     drop(snapshot);
     Ok(directory)
@@ -123,22 +135,31 @@ pub(crate) fn pages(text: &str, count: usize) -> Result<Vec<usize>, String> {
         if last > count {
             return Err(format!("文件共 {count} 页，没有第 {last} 页"));
         }
-        result.try_reserve(last - first + 1).map_err(|_| "选页范围过大")?;
+        result
+            .try_reserve(last - first + 1)
+            .map_err(|_| "选页范围过大")?;
         result.extend(first - 1..last);
     }
     Ok(result)
 }
 
-pub(crate) fn protect_output<'a>(output: &Path, sources: impl IntoIterator<Item = &'a Path>) -> Result<(), String> {
+pub(crate) fn protect_output<'a>(
+    output: &Path,
+    sources: impl IntoIterator<Item = &'a Path>,
+) -> Result<(), String> {
     let dest = match Handle::from_path(output) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(format!("无法检查输出文件 {}：{e}", output.display())),
     };
     for path in sources {
-        let source = Handle::from_path(path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
+        let source =
+            Handle::from_path(path).map_err(|e| format!("无法读取 {}：{e}", path.display()))?;
         if source == dest {
-            return Err(format!("输出位置与输入文件 {} 相同，请另选位置", path.display()));
+            return Err(format!(
+                "输出位置与输入文件 {} 相同，请另选位置",
+                path.display()
+            ));
         }
     }
     Ok(())
@@ -146,6 +167,16 @@ pub(crate) fn protect_output<'a>(output: &Path, sources: impl IntoIterator<Item 
 
 /// 只在合并成功时替换输出文件。返回的字符串是 qpdf 的警告。
 pub fn merge(inputs: &[MergeInput], output: &Path) -> Result<Option<String>, String> {
+    merge_ordered(inputs, output, false, &[], false)
+}
+
+fn merge_ordered(
+    inputs: &[MergeInput],
+    output: &Path,
+    collate: bool,
+    reverse: &[bool],
+    exclusive: bool,
+) -> Result<Option<String>, String> {
     if inputs.is_empty() {
         return Err("请先添加要合并的 PDF 文件".into());
     }
@@ -157,21 +188,66 @@ pub fn merge(inputs: &[MergeInput], output: &Path) -> Result<Option<String>, Str
     #[cfg(windows)]
     let mut aliases = None;
     let mut range_files = Vec::new();
+    // Alternating pages from many different PDFs can exceed Windows' command
+    // line limit even when no individual range is large. Use one response file.
+    #[cfg(windows)]
+    let mut many_files = if inputs
+        .iter()
+        .map(|i| i.path.as_os_str().len() + i.pages.len() + 12)
+        .sum::<usize>()
+        > 14_000
+    {
+        Some(NamedTempFile::new().map_err(|e| format!("无法创建临时参数文件：{e}"))?)
+    } else {
+        None
+    };
+    if collate {
+        command.arg("--collate");
+    }
     command.args(["--empty", "--pages"]);
     for (index, input) in inputs.iter().enumerate() {
         let path = &input.path;
         let pages = page_range(&input.pages)
             .map_err(|e| format!("第 {} 项（{}）：{e}", index + 1, path.display()))?;
+        let pages = if reverse.get(index).copied().unwrap_or_default() {
+            // Reverse both the order of selected spans and the direction within each span.
+            Cow::Owned(
+                pages
+                    .split(',')
+                    .rev()
+                    .map(|part| {
+                        if let Some((a, b)) = part.split_once('-') {
+                            format!("{b}-{a}")
+                        } else {
+                            part.to_owned()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(","),
+            )
+        } else {
+            pages
+        };
         // Absolute paths cannot be mistaken for qpdf options or @argument files.
         let path = std::path::absolute(path)
             .map_err(|e| format!("无法解析输入路径 {}：{e}", path.display()))?;
         #[cfg(windows)]
         let path = windows_input(path, index, &mut aliases, &mut command)
             .map_err(|e| format!("无法读取输入文件 {}：{e}", input.path.display()))?;
+        #[cfg(windows)]
+        if let Some(file) = many_files.as_mut() {
+            let name = path
+                .to_str()
+                .filter(|p| !p.contains(['\r', '\n']))
+                .ok_or("文件路径不能包含换行")?;
+            writeln!(file, "{name}\n{pages}").map_err(|e| format!("无法写入临时参数文件：{e}"))?;
+            continue;
+        }
         command.arg(path);
         // A short formula can expand past the Windows command-line limit.
         if pages.len() > 16_384 {
-            let mut file = NamedTempFile::new().map_err(|e| format!("无法创建选页参数文件：{e}"))?;
+            let mut file =
+                NamedTempFile::new().map_err(|e| format!("无法创建选页参数文件：{e}"))?;
             writeln!(file, "{pages}").map_err(|e| format!("无法写入选页参数：{e}"))?;
             let mut arg = std::ffi::OsString::from("@");
             arg.push(file.path());
@@ -181,13 +257,33 @@ pub fn merge(inputs: &[MergeInput], output: &Path) -> Result<Option<String>, Str
             command.arg(pages.as_ref());
         }
     }
-    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    #[cfg(windows)]
+    if let Some(file) = many_files.as_ref() {
+        let mut arg = std::ffi::OsString::from("@");
+        arg.push(file.path());
+        command.arg(arg);
+    }
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let temp = NamedTempFile::new_in(parent)
         .map_err(|e| format!("无法在 {} 创建临时文件：{e}", parent.display()))?;
     // Stream the PDF into the open file, not a Rust buffer or the user's destination.
-    let writer = temp.as_file().try_clone().map_err(|e| format!("无法写入临时文件：{e}"))?;
-    let result = command.args(["--", "-"]).stdout(writer).output()
-        .map_err(|e| format!("无法运行随程序提供的 qpdf（{}）：{e}", command.get_program().to_string_lossy()))?;
+    let writer = temp
+        .as_file()
+        .try_clone()
+        .map_err(|e| format!("无法写入临时文件：{e}"))?;
+    let result = command
+        .args(["--", "-"])
+        .stdout(writer)
+        .output()
+        .map_err(|e| {
+            format!(
+                "无法运行随程序提供的 qpdf（{}）：{e}",
+                command.get_program().to_string_lossy()
+            )
+        })?;
     let detail = String::from_utf8_lossy(&result.stderr);
     let detail = detail.trim();
     let warning = match result.status.code() {
@@ -197,10 +293,14 @@ pub fn merge(inputs: &[MergeInput], output: &Path) -> Result<Option<String>, Str
         _ if detail.is_empty() => return Err(format!("qpdf 合并失败（{}）", result.status)),
         _ => return Err(format!("qpdf 合并失败（{}）：{detail}", result.status)),
     };
-    temp.persist(output).map_err(|e| format!("无法保存 {}：{}", output.display(), e.error))?;
+    if exclusive {
+        temp.persist_noclobber(output)
+    } else {
+        temp.persist(output)
+    }
+    .map_err(|e| format!("无法保存 {}：{}", output.display(), e.error))?;
     Ok(warning)
 }
-
 
 // qpdf's Windows CLI converts wide arguments to UTF-8 internally. NTFS names can
 // contain unpaired UTF-16 surrogates. Give just those inputs an ASCII alias; keep
@@ -231,7 +331,10 @@ fn windows_input(
     // Don't hard-link read-only files: deleting such a link on Windows would
     // require changing the source's attributes. A copy also works across volumes.
     if fs::metadata(&source)?.permissions().readonly() || fs::hard_link(&source, &alias).is_err() {
-        io::copy(&mut fs::File::open(source)?, &mut fs::File::create_new(alias)?)?;
+        io::copy(
+            &mut fs::File::open(source)?,
+            &mut fs::File::create_new(alias)?,
+        )?;
     }
     Ok(name)
 }

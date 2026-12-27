@@ -1,0 +1,56 @@
+import { Button, CheckBox, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Section } from "../page_tools/workspace.slint";
+export global TextState {
+    in property <string> source;
+    in property <bool> busy;
+    in property <string> message;
+    in property <string> result;
+    in-out property <string> pages;
+    in-out property <bool> paragraphs: true;
+    in-out property <int> separator;
+    callback pick();
+    callback extract();
+    callback invalidate();
+    callback refresh();
+    callback output(bool);
+}
+export component TextWorkspace inherits Rectangle {
+    in property <string> title;
+    private property <bool> ready: !TextState.busy && TextState.result != "";
+    WorkspaceLayout {
+        spacing: 12px; padding-bottom: 18px;
+        Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
+        Text { text: "读取 PDF 文字层。纯扫描件没有可提取文字，复杂分栏请核对阅读顺序。"; color: #52655f; wrap: word-wrap; }
+        Section {
+            height: 148px;
+            VerticalLayout {
+                padding: 12px; spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { text: TextState.source; read-only: true; min-width: 0px; horizontal-stretch: 1; placeholder-text: "尚未选择文件"; }
+                    Button { text: "选择 PDF"; enabled: !TextState.busy; clicked => { TextState.pick(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { text <=> TextState.pages; placeholder-text: "留空提取全部，或输入 1,3-6"; accessible-label: "提取页码"; min-width: 0px; horizontal-stretch: 1; enabled: !TextState.busy; edited(_) => { TextState.invalidate(); } }
+                    Button { text: "提取文本"; primary: true; enabled: !TextState.busy && TextState.source != ""; clicked => { TextState.extract(); } }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: "页间分隔"; color: #244b42; vertical-alignment: center; }
+                    ComboBox { width: 160px; model: ["页码标题", "分隔线", "无"]; current-index <=> TextState.separator; selected(_) => { TextState.refresh(); } }
+                    CheckBox { text: "保留原有换行"; checked <=> TextState.paragraphs; toggled => { TextState.refresh(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+        }
+        TextEdit { text: TextState.result; read-only: true; wrap: word-wrap; vertical-stretch: 1; accessible-label: "提取结果"; }
+        HorizontalLayout {
+            spacing: 8px; height: 38px;
+            Text { text: TextState.message; wrap: word-wrap; color: #244b42; min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; }
+            Button { text: "复制全文"; enabled: root.ready; clicked => { TextState.output(false); } }
+            Button { text: "保存 TXT"; primary: true; enabled: root.ready; clicked => { TextState.output(true); } }
+        }
+    }
+}

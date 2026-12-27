@@ -25,7 +25,7 @@ impl Operation {
 
 /// Publishes only a complete PDF. A name collision, even during publication, never
 /// replaces an existing file or requires running Ghostscript a second time.
-fn publish(mut staged: NamedTempFile, source: &Path, directory: &Path, name: &str) -> Result<PathBuf, String> {
+pub(crate) fn publish(mut staged: NamedTempFile, source: &Path, directory: &Path, name: &str) -> Result<PathBuf, String> {
     let mut stem = source.file_stem().ok_or("无法取得源文件名")?.to_owned();
     stem.push("_");
     stem.push(name);

@@ -23,6 +23,27 @@ impl Document {
 
     pub(crate) fn len(&self) -> usize { self.0.pages().len() as usize }
 
+    pub(crate) fn page(&self, index: usize) -> Result<PdfPage<'_>, String> {
+        let n = i32::try_from(index).map_err(|_| "页码过大")?;
+        self.0.pages().get(n).map_err(|e| format!("无法读取第 {} 页：{e}", index + 1))
+    }
+
+    /// Render only one band of the full-size page. The native renderer still
+    /// draws forms and annotations with the same coordinates as a full render.
+    pub(crate) fn strip(&self, index: usize, width: u32, height: u32, y: u32, rows: u32) -> Result<RgbImage, String> {
+        if width == 0 || rows == 0 || width.max(height) > 32_768 ||
+            y.saturating_add(rows) > height || u64::from(width) * u64::from(rows) > 24_000_000 {
+            return Err("分带尺寸超出范围，请降低 DPI".into());
+        }
+        let page = self.page(index)?;
+        let mut bitmap = PdfBitmap::empty(width as i32, rows as i32, PdfBitmapFormat::BGR)
+            .map_err(|e| format!("无法创建分带：{e}"))?;
+        let config = PdfRenderConfig::new().set_fixed_size(width as i32, height as i32)
+            .set_format(PdfBitmapFormat::BGR).set_reverse_byte_order(true).set_origin(0, -(y as i32));
+        page.render_into_bitmap_with_config(&mut bitmap, &config).map_err(|e| format!("无法渲染分带：{e}"))?;
+        Self::rgb(bitmap, width, rows)
+    }
+
     pub(crate) fn size(&self, index: usize) -> Result<(f32, f32), String> {
         let n = i32::try_from(index).map_err(|_| "页码过大")?;
         let rect = self.0.pages().page_size(n).map_err(|e| format!("无法读取第 {} 页的尺寸：{e}", index + 1))?;
@@ -38,16 +59,38 @@ impl Document {
         self.render(index, px(w), px(h))
     }
 
+    /// Allocate at most one output image for transformations that require the
+    /// complete page. Limit the transient PDFium bitmap to a single strip.
+    pub(crate) fn render_large(&self,index:usize,dpi:u32)->Result<RgbImage,String>{
+        let (w,h)=self.size(index)?;
+        let px=|v:f32| (f64::from(v)*f64::from(dpi)/72.).round().max(1.) as u32;
+        let (w,h)=(px(w),px(h));
+        let pixels=u64::from(w)*u64::from(h);
+        if dpi==0 || pixels>74_000_000 || w.max(h)>32_768 {
+            return Err(format!("第 {} 页过大，请降低 DPI",index+1))
+        }
+        if pixels<=8_000_000 && w.max(h)<=16384 {return self.render(index,w,h)}
+        let mut bytes=Vec::new();
+        bytes.try_reserve_exact(pixels as usize*3).map_err(|_|"内存不足，请降低 DPI")?;
+        for y in (0..h).step_by(256) {
+            bytes.extend_from_slice(self.strip(index,w,h,y,(h-y).min(256))?.as_raw());
+        }
+        RgbImage::from_raw(w,h,bytes).ok_or_else(||"读取页面像素失败".into())
+    }
+
     pub(crate) fn render(&self, index: usize, width: u32, height: u32) -> Result<RgbImage, String> {
         if width == 0 || height == 0 || width.max(height) > 16384 || u64::from(width) * u64::from(height) > 24_000_000 {
             return Err(format!("渲染尺寸 {width} × {height} 超出范围；请降低分辨率"));
         }
-        let n = i32::try_from(index).map_err(|_| "页码过大")?;
-        let page = self.0.pages().get(n).map_err(|e| format!("无法读取第 {} 页：{e}", index + 1))?;
+        let page = self.page(index)?;
         // White background, form fields and annotations are PdfRenderConfig defaults.
         let config = PdfRenderConfig::new().set_fixed_size(width as i32, height as i32)
             .set_format(PdfBitmapFormat::BGR).set_reverse_byte_order(true);
         let bitmap = page.render_with_config(&config).map_err(|e| format!("无法渲染第 {} 页：{e}", index + 1))?;
+        Self::rgb(bitmap, width, height)
+    }
+
+    fn rgb(bitmap: PdfBitmap<'_>, width:u32, height:u32) -> Result<RgbImage, String> {
         let mut bytes = bitmap.as_raw_bytes();
         let row = width as usize * 3;
         let stride = bytes.len() / height as usize;

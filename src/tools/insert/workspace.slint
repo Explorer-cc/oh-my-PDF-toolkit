@@ -1,0 +1,58 @@
+import { Button, LineEdit, ComboBox, SpinBox, CheckBox } from "std-widgets.slint";
+import { PageEditor, PageTile } from "../page_tools/editor.slint";
+
+export global InsertState {
+    in-out property <string> source;
+    in-out property <string> message;
+    in-out property <bool> failed;
+    in-out property <bool> busy;
+    in-out property <[PageTile]> tiles;
+    in-out property <int> total;
+    in-out property <int> offset;
+    in-out property <int> marked;
+    in-out property <image> zoom;
+    in-out property <bool> zoomed;
+    in-out property <string> zoom-caption;
+    in-out property <string> jump;
+    in-out property <int> mode;
+    in-out property <string> selector;
+    in-out property <int> paper;
+    in-out property <string> mm-width: "210";
+    in-out property <string> mm-height: "297";
+    in-out property <int> side;
+    in-out property <bool> ready;
+    callback act(string,int,int);
+}
+
+export component InsertWorkspace inherits PageEditor {
+    help: "按选定规则插入空白页，预览中浅黄色为新增页。按“重选”返回原页面。";
+    source : InsertState.source;
+    message : InsertState.message;
+    failed : InsertState.failed;
+    busy : InsertState.busy;
+    tiles : InsertState.tiles;
+    total : InsertState.total;
+    offset : InsertState.offset;
+    marked : InsertState.marked;
+    zoom : InsertState.zoom;
+    zoomed : InsertState.zoomed;
+    zoom-caption : InsertState.zoom-caption;
+    jump <=> InsertState.jump;
+    act(op,i,j) => { InsertState.act(op,i,j); }
+    can-save: root.total > 0 && InsertState.ready;
+    HorizontalLayout {
+        height: 34px; spacing: 6px;
+        ComboBox { model: ["补齐偶数页","按页码插入","按间隔插入","选中页插入"]; current-index <=> InsertState.mode; enabled: !root.busy; selected(_) => { InsertState.ready = false; } }
+        if InsertState.mode == 1 || InsertState.mode == 2: LineEdit { min-width: 0px; horizontal-stretch: 1; text <=> InsertState.selector; placeholder-text: InsertState.mode == 1 ? "2,5,8-12" : "每隔几页"; enabled: !root.busy; edited(_) => { InsertState.ready = false; } }
+        if InsertState.mode != 0: ComboBox { model: ["插在页后","插在页前"]; current-index <=> InsertState.side; enabled: !root.busy; selected(_) => { InsertState.ready = false; } }
+        ComboBox { model: ["跟随原页","A4","Letter","自定义"]; current-index <=> InsertState.paper; enabled: !root.busy; selected(_) => { InsertState.ready = false; } }
+        Button { text: "预览插页"; enabled: !root.busy && root.total > 0; clicked => { root.act("plan",0,0); } }
+        Button { text: "重选"; enabled: !root.busy && root.total > 0; clicked => { root.act("restore",0,0); } }
+    }
+    if InsertState.paper == 3: HorizontalLayout {
+        height: 34px; spacing: 6px;
+        Text { text: "宽 × 高（毫米）"; vertical-alignment: center; color: #215951; }
+        LineEdit { text <=> InsertState.mm-width; enabled: !root.busy; edited(_) => { InsertState.ready = false; } }
+        LineEdit { text <=> InsertState.mm-height; enabled: !root.busy; edited(_) => { InsertState.ready = false; } }
+    }
+}

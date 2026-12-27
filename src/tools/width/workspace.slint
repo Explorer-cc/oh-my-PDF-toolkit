@@ -9,6 +9,8 @@ export global WidthState {
     in property <string> output;
     in property <string> details;
     in property <bool> running;
+    in-out property <string> height-mm: "297";
+    in-out property <int> orientation;
     in-out property <int> mode: 0;
     in-out property <string> millimeters: "210";
     in-out property <bool> failed;
@@ -16,14 +18,14 @@ export global WidthState {
     callback pick-source();
     callback pick-output();
     callback submit();
-    pure callback preview(int, string) -> WidthPreview;
+    pure callback preview(int, string, string, int) -> WidthPreview;
 }
 
 export component WidthWorkspace inherits Rectangle {
     in property <string> title;
     background: #f7f6f2;
     private property <bool> ready: WidthState.details != "";
-    private property <WidthPreview> plan: root.ready ? WidthState.preview(WidthState.mode, WidthState.millimeters)
+    private property <WidthPreview> plan: root.ready ? WidthState.preview(WidthState.mode, WidthState.millimeters, WidthState.height-mm, WidthState.orientation)
         : { valid: false, target: "", changes: "选择 PDF 后可查看页宽和预计缩放的页数。" };
     function changed-settings() {
         if (root.ready) { WidthState.message = ""; }
@@ -35,7 +37,7 @@ export component WidthWorkspace inherits Rectangle {
         VerticalLayout {
             spacing: 4px; vertical-stretch: 0;
             Text { text: root.title; font-size: 28px; font-weight: 700; color: #192e31; }
-            Text { text: "将整份 PDF 调整到相同页宽，页高随原比例变化。"; font-size: 14px; color: #52655f; }
+            Text { text: "统一可见页宽、页高或纸张尺寸，等比缩放并保留文字和矢量。"; font-size: 14px; color: #52655f; }
         }
         PathSection {
             number: "01"; caption: "源文件"; label: "选择文件";
@@ -50,7 +52,7 @@ export component WidthWorkspace inherits Rectangle {
                 HorizontalLayout {
                     height: 24px; spacing: 10px;
                     Text { text: "02"; font-weight: 700; font-size: 13px; color: #26746a; vertical-alignment: center; }
-                    Text { text: "目标宽度"; font-size: 17px; font-weight: 700; color: #192e31; vertical-alignment: center; }
+                    Text { text: "目标尺寸"; font-size: 17px; font-weight: 700; color: #192e31; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
                     Text { text: root.plan.target; color: #126d68; font-size: 17px; font-weight: 700; vertical-alignment: center; }
                 }
@@ -58,21 +60,31 @@ export component WidthWorkspace inherits Rectangle {
                     height: 36px; spacing: 10px;
                     ComboBox {
                         width: 168px; enabled: !WidthState.running;
-                        accessible-label: "目标宽度";
-                        model: ["按最宽页", "按最窄页", "自定义宽度"];
+                        accessible-label: "目标尺寸";
+                        model: ["按最宽页", "按最窄页", "自定义宽度", "自定义高度", "A4", "A3", "自定义纸张"];
                         current-index <=> WidthState.mode;
                         selected(_) => { root.changed-settings(); }
                     }
-                    if WidthState.mode == 2: LineEdit {
+                    if WidthState.mode == 2 || WidthState.mode == 6: LineEdit {
                         width: 104px; enabled: !WidthState.running;
                         accessible-label: "自定义页宽（毫米）";
                         text <=> WidthState.millimeters;
                         edited(_) => { root.changed-settings(); }
                     }
+                    if WidthState.mode == 3 || WidthState.mode == 6: LineEdit {
+                        width: 85px; enabled: !WidthState.running;
+                        accessible-label: "页高（毫米）"; text <=> WidthState.height-mm;
+                        edited(_) => { root.changed-settings(); }
+                    }
+                    if WidthState.mode >= 4: ComboBox {
+                        model: ["跟随原页", "全部纵向", "全部横向"]; width: 130px;
+                        current-index <=> WidthState.orientation; enabled: !WidthState.running;
+                        selected(_) => { root.changed-settings(); }
+                    }
                     Text {
                         min-width: 0px; horizontal-stretch: 1; vertical-alignment: center;
                         text: WidthState.mode == 0 ? "只放大较窄的页面。"
-                            : WidthState.mode == 1 ? "只缩小较宽的页面。" : "毫米（A4 短边为 210 毫米）";
+                            : WidthState.mode == 1 ? "只缩小较宽的页面。" : WidthState.mode == 6 ? "宽 × 高 (mm)" : WidthState.mode >= 4 ? "" : "毫米";
                         font-size: 13px; color: #52655f;
                     }
                 }

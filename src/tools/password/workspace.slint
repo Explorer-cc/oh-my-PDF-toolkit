@@ -1,92 +1,98 @@
-import { Button, LineEdit, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
 import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Section } from "../page_tools/workspace.slint";
 
 export global PasswordState {
-    in property <string> add-source;
-    in property <string> remove-source;
+    in property <string> source;
+    in-out property <int> mode;
+    in-out property <string> known;
     in-out property <string> new-password;
     in-out property <string> confirmation;
-    in-out property <string> known-password;
-    in property <bool> add-running;
-    in property <bool> remove-running;
-    in property <bool> add-failed;
-    in property <bool> remove-failed;
-    in-out property <string> add-message;
-    in-out property <string> remove-message;
-    callback choose-add();
-    callback choose-remove();
-    callback submit-add();
-    callback submit-remove();
-}
-
-component PasswordSection inherits Rectangle {
-    in property <bool> adding;
-    in property <string> source;
+    in-out property <string> owner;
+    in-out property <bool> no-print;
+    in-out property <bool> no-copy;
+    in-out property <bool> no-edit;
+    in-out property <bool> no-annotate;
     in property <bool> running;
     in property <bool> failed;
-    in-out property <string> message;
-    in-out property <string> password;
-    in-out property <string> confirmation;
-    private property <bool> mismatch: adding && confirmation != "" && confirmation != password;
-    callback choose();
+    in property <string> message;
+    callback pick();
+    callback check();
     callback submit();
-    min-width: 0px; horizontal-stretch: 1;
-    background: #fefefc; border-color: #d7ded6; border-width: 1px; border-radius: 12px;
-    VerticalLayout {
-        alignment: start; padding: 16px; spacing: 8px;
-        Text { text: root.adding ? "添加密码" : "移除密码"; color: #203d38; font-size: 20px; font-weight: 700; }
-        Text { text: root.adding ? "给未加密的 PDF 设置打开密码。" : "用已知密码另存一份无密码的 PDF。"; wrap: word-wrap; color: #546860; font-size: 13px; }
-        Rectangle { height: 4px; }
-        Text { text: "源 PDF"; color: #203d38; font-weight: 600; }
-        HorizontalLayout {
-            spacing: 6px;
-            LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: root.source; placeholder-text: "尚未选择文件"; accessible-label: root.adding ? "添加密码的源 PDF" : "移除密码的源 PDF"; }
-            Button { text: "选择文件"; enabled: !root.running; clicked => { root.choose(); } }
-        }
-        Text { text: root.adding ? "新密码" : "已知密码"; color: #203d38; font-weight: 600; }
-        LineEdit {
-            min-width: 0px; input-type: InputType.password; text <=> root.password; enabled: !root.running;
-            accessible-label: root.adding ? "新密码" : "已知密码";
-            edited(_) => { root.message = ""; }
-        }
-        if root.adding: Text { text: "确认新密码"; color: #203d38; font-weight: 600; }
-        if root.adding: LineEdit {
-            min-width: 0px; input-type: InputType.password; text <=> root.confirmation; enabled: !root.running; accessible-label: "确认新密码";
-            edited(_) => { root.message = ""; }
-        }
-        if root.mismatch: Text { text: "两次输入的密码不一致。"; color: #92392d; font-size: 13px; }
-        Button {
-            text: root.running ? "正在另存…" : root.adding ? "添加密码并另存…" : "移除密码并另存…";
-            primary: true;
-            enabled: !root.running && root.source != "" && root.password != "" && (!root.adding || root.password == root.confirmation);
-            clicked => { root.submit(); }
-        }
-        if root.message != "": Text { text: root.failed ? "未能另存" : "另存结果"; color: root.failed ? #92392d : #126d68; font-weight: 600; }
-        if root.message != "": TextEdit { min-width: 0px; height: 88px; read-only: true; wrap: char-wrap; text: root.message; accessible-label: root.adding ? "添加密码结果" : "移除密码结果"; }
-    }
+    pure callback strength(string) -> string;
 }
-
+component Label inherits Text {
+    color: #254640; font-size: 14px; vertical-alignment: center;
+}
+component PasswordInput inherits LineEdit {
+    input-type: password; enabled: !PasswordState.running; min-width: 0px;
+}
 export component PasswordWorkspace inherits Rectangle {
     in property <string> title;
-    background: #f7f6f2;
+    private property <bool> write: PasswordState.mode != 1;
+    private property <bool> read: PasswordState.mode != 0;
+    private property <bool> mismatch: PasswordState.confirmation != "" && PasswordState.new-password != PasswordState.confirmation;
+    private property <bool> idle: !PasswordState.running;
     WorkspaceLayout {
-        padding-bottom: 20px; spacing: 12px;
+        padding-bottom: 16px; spacing: 12px;
         Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
-        Text { text: "处理结果另存为新的 PDF，不覆盖原文件或其他已有文件。"; wrap: word-wrap; color: #546860; font-size: 14px; }
+        Label { text: "只另存新文件。可多选 PDF，同一批使用相同设置，单份失败不影响后续文件。"; wrap: word-wrap; }
         HorizontalLayout {
-            vertical-stretch: 1; spacing: 12px;
-            PasswordSection {
-                adding: true; source: PasswordState.add-source; running: PasswordState.add-running; failed: PasswordState.add-failed;
-                password <=> PasswordState.new-password; confirmation <=> PasswordState.confirmation; message <=> PasswordState.add-message;
-                choose => { PasswordState.choose-add(); }
-                submit => { PasswordState.submit-add(); }
+            spacing: 8px; height: 36px;
+            Button { text: "选择文件"; enabled: root.idle; clicked => { PasswordState.pick(); } }
+            LineEdit { min-width: 0px; horizontal-stretch: 1; read-only: true; text: PasswordState.source; placeholder-text: "尚未选择 PDF"; }
+            ComboBox { width: 152px; enabled: root.idle; model: ["添加密码", "移除密码", "修改密码"]; current-index <=> PasswordState.mode; }
+        }
+        HorizontalLayout {
+            spacing: 12px; height: 275px;
+            Section {
+                width: root.write ? (parent.width - 12px) * 0.46 : parent.width;
+                VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    if root.read: Label { text: "已知密码"; font-weight: 600; }
+                    if root.read: HorizontalLayout {
+                        spacing: 6px;
+                        PasswordInput { text <=> PasswordState.known; accessible-label: "已知密码"; horizontal-stretch: 1; }
+                        Button { text: "检查权限"; enabled: root.idle && PasswordState.source != ""; clicked => { PasswordState.check(); } }
+                    }
+                    if root.write: Label { text: "打开密码    " + PasswordState.strength(PasswordState.new-password); font-weight: 600; }
+                    if root.write: PasswordInput { placeholder-text: "新密码"; accessible-label: "新密码"; text <=> PasswordState.new-password; }
+                    if root.write: PasswordInput { placeholder-text: "确认新密码"; accessible-label: "确认新密码"; text <=> PasswordState.confirmation; }
+                    if root.write && root.mismatch: Label { text: "两次输入的密码不一致。"; color: #963e2c; }
+                    if !root.write: Label { text: "仅使用输入的密码验证。成功后另存无密码副本，原文件保持不变。"; wrap: word-wrap; }
+                    Rectangle { vertical-stretch: 1; }
+                }
             }
-            PasswordSection {
-                source: PasswordState.remove-source; running: PasswordState.remove-running; failed: PasswordState.remove-failed;
-                password <=> PasswordState.known-password; message <=> PasswordState.remove-message;
-                choose => { PasswordState.choose-remove(); }
-                submit => { PasswordState.submit-remove(); }
+            if root.write: Section {
+                min-width: 0px; horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    Label { text: "权限密码与新文件限制"; font-weight: 600; }
+                    PasswordInput { placeholder-text: "权限密码，留空则随机生成"; accessible-label: "权限密码"; text <=> PasswordState.owner; }
+                    HorizontalLayout {
+                        CheckBox { text: "禁止打印"; checked <=> PasswordState.no-print; enabled: root.idle; }
+                        CheckBox { text: "禁止复制"; checked <=> PasswordState.no-copy; enabled: root.idle; }
+                    }
+                    HorizontalLayout {
+                        CheckBox { text: "禁止编辑"; checked <=> PasswordState.no-edit; enabled: root.idle; }
+                        CheckBox { text: "禁止批注"; checked <=> PasswordState.no-annotate; enabled: root.idle; }
+                    }
+                    Label { min-width: 0px; text: "使用 AES-256。新设置会替换旧权限，限制的执行取决于阅读器。"; wrap: word-wrap; color: #52655f; }
+                    Rectangle { vertical-stretch: 1; }
+                }
             }
         }
+        HorizontalLayout {
+            height: 38px;
+            Label { text: PasswordState.failed ? "请核对处理结果" : "文档状态与逐份结果"; color: PasswordState.failed ? #963e2c : #215951; }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: !root.idle ? "处理中…" : PasswordState.mode == 0 ? "添加密码并另存…" : PasswordState.mode == 1 ? "移除密码并另存…" : "修改密码并另存…";
+                primary: true;
+                enabled: root.idle && PasswordState.source != "" && (!root.read || PasswordState.known != "") && (!root.write || (PasswordState.new-password != "" && PasswordState.confirmation == PasswordState.new-password));
+                clicked => { PasswordState.submit(); }
+            }
+        }
+        TextEdit { text: PasswordState.message; read-only: true; wrap: word-wrap; vertical-stretch: 1; min-height: 48px; accessible-label: "密码处理结果"; }
     }
 }

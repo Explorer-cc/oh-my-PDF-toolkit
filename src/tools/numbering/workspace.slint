@@ -1,0 +1,12 @@
+import { MarkView, MarkWorkspace, MarkOptions } from "../marks/workspace.slint";
+export global NumberingState {
+    in-out property <MarkOptions> options;
+    in property <MarkView> view;
+    callback action(string);
+}
+export component NumberingWorkspace inherits MarkWorkspace {
+    numbers: true;
+    options <=> NumberingState.options;
+    view: NumberingState.view;
+    action(id) => { NumberingState.action(id); }
+}

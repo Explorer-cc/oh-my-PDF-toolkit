@@ -1,140 +1,81 @@
-import { ListView, TextEdit } from "std-widgets.slint";
-import { Action, EmptyFileList, FileRowAction } from "../../../ui/file-list-actions.slint";
-import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
-
-export struct ImagesPdfRow { name: string, path: string }
+import { Button, LineEdit, ComboBox, SpinBox, CheckBox } from "std-widgets.slint";
+import { PageEditor, PageTile } from "../page_tools/editor.slint";
 
 export global ImagesPdfState {
-    in property <[ImagesPdfRow]> files;
-    in property <bool> running;
-    in property <bool> saved;
-    in property <string> error;
-    in property <string> output-path;
-    callback add-images();
-    callback move-image(int, int);
-    callback reverse-files();
-    callback sort-files();
-    callback remove-image(int);
-    callback export-pdf();
+    in-out property <string> source;
+    in-out property <string> message;
+    in-out property <bool> failed;
+    in-out property <bool> busy;
+    in-out property <[PageTile]> tiles;
+    in-out property <int> total;
+    in-out property <int> offset;
+    in-out property <int> marked;
+    in-out property <image> zoom;
+    in-out property <bool> zoomed;
+    in-out property <string> zoom-caption;
+    in-out property <string> jump;
+    in-out property <int> paper;
+    in-out property <string> mm-width: "210";
+    in-out property <string> mm-height: "297";
+    in-out property <int> side;
+    in-out property <bool> center: true;
+    in-out property <int> fit;
+    in-out property <int> dpi: 96;
+    in-out property <string> top: "0";
+    in-out property <string> right: "0";
+    in-out property <string> bottom: "0";
+    in-out property <string> left: "0";
+    in-out property <bool> ready;
+    callback act(string,int,int);
 }
 
-component ImageRow inherits Rectangle {
-    in property <ImagesPdfRow> entry;
-    in property <int> index;
-    height: 64px;
-    background: mod(root.index, 2) == 0 ? #fefefc : #f5f7f2;
+export component ImagesPdfWorkspace inherits PageEditor {
+    help: "添加 PNG、JPEG，每张一页。拖动排序，勾选后移动或旋转，边距按毫米填写。";
+    source : ImagesPdfState.source;
+    message : ImagesPdfState.message;
+    failed : ImagesPdfState.failed;
+    busy : ImagesPdfState.busy;
+    tiles : ImagesPdfState.tiles;
+    total : ImagesPdfState.total;
+    offset : ImagesPdfState.offset;
+    marked : ImagesPdfState.marked;
+    zoom : ImagesPdfState.zoom;
+    zoomed : ImagesPdfState.zoomed;
+    zoom-caption : ImagesPdfState.zoom-caption;
+    jump <=> ImagesPdfState.jump;
+    act(op,i,j) => { ImagesPdfState.act(op,i,j); }
+    pictures: true;
+    draggable: true;
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 6px;
-        spacing: 7px;
-        Text {
-            width: 38px; text: root.index + 1; font-size: 16px; font-weight: 700;
-            color: #126d68; horizontal-alignment: center; vertical-alignment: center;
-        }
-        VerticalLayout {
-            alignment: center; spacing: 3px; horizontal-stretch: 1; min-width: 0px;
-            Text { text: root.entry.name; overflow: elide; color: #192e31; font-size: 14px; font-weight: 600; }
-            Text { text: root.entry.path; overflow: elide; color: #596c63; font-size: 11px; }
-        }
-        FileRowAction {
-            label: "上移";
-            accessible-label: "上移：" + root.entry.name;
-            enabled: !ImagesPdfState.running && root.index > 0;
-            invoked => { ImagesPdfState.move-image(root.index, root.index - 1); }
-        }
-        FileRowAction {
-            label: "下移";
-            accessible-label: "下移：" + root.entry.name;
-            enabled: !ImagesPdfState.running && root.index + 1 < ImagesPdfState.files.length;
-            invoked => { ImagesPdfState.move-image(root.index, root.index + 1); }
-        }
-        FileRowAction {
-            label: "移除";
-            accessible-label: "移除：" + root.entry.name;
-            enabled: !ImagesPdfState.running;
-            invoked => { ImagesPdfState.remove-image(root.index); }
-        }
+        height: 34px; spacing: 5px;
+        Button { text: "自然排序"; enabled: !root.busy && root.total > 1; clicked => { root.act("sort",0,0); } }
+        Button { text: "逆序"; enabled: !root.busy && root.total > 1; clicked => { root.act("reverse",0,0); } }
+        Button { text: "旋转选中 90°"; enabled: !root.busy && root.marked > 0; clicked => { root.act("rotate",0,0); } }
+        Button { text: "移除选中"; enabled: !root.busy && root.marked > 0; clicked => { root.act("remove",0,0); } }
+        Text { text: "DPI"; vertical-alignment: center; color: #215951; }
+        SpinBox { value <=> ImagesPdfState.dpi; minimum: 1; maximum: 1200; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
+        Button { text: "更新预览"; enabled: !root.busy && root.total > 0; clicked => { root.act("refresh",0,0); } }
     }
-}
-
-export component ImagesPdfWorkspace inherits Rectangle {
-    in property <string> title;
-    private property <bool> empty: ImagesPdfState.files.length == 0;
-    background: #f7f6f2;
-    WorkspaceLayout {
-        padding-bottom: root.height < 610px ? 14px : 22px;
-        spacing: root.height < 610px ? 10px : 15px;
-        VerticalLayout {
-            vertical-stretch: 0; spacing: 3px;
-            Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; }
-            Text { text: "按列表顺序排页，每张图片独占一页。"; color: #52655f; font-size: 14px; }
-        }
-        Rectangle {
-            vertical-stretch: 1; min-height: 165px;
-            background: #fefefc; border-width: 1px; border-radius: 12px; border-color: #d7ded6;
-            VerticalLayout {
-                padding: 15px; spacing: 9px;
-                HorizontalLayout {
-                    height: 38px; spacing: 10px;
-                    Text { text: "图片顺序"; color: #192e31; font-size: 18px; font-weight: 700; vertical-alignment: center; }
-                    Text { text: "共 \{ImagesPdfState.files.length} 张"; color: #52655f; font-size: 12px; vertical-alignment: center; }
-                    Rectangle { horizontal-stretch: 1; }
-                    if !root.empty : Action {
-                        width: 60px; label: "逆序";
-                        enabled: ImagesPdfState.files.length > 1 && !ImagesPdfState.running;
-                        invoked => { ImagesPdfState.reverse-files(); }
-                    }
-                    if !root.empty : Action {
-                        width: 116px; label: "按自然序排序";
-                        enabled: ImagesPdfState.files.length > 1 && !ImagesPdfState.running;
-                        invoked => { ImagesPdfState.sort-files(); }
-                    }
-                    if !root.empty : Action {
-                        label: "继续添加"; width: 100px; enabled: !ImagesPdfState.running;
-                        invoked => { ImagesPdfState.add-images(); }
-                    }
-                }
-                Rectangle { height: 1px; background: #d7ded6; }
-                Rectangle {
-                    min-height: 65px; vertical-stretch: 1; clip: true; border-radius: 6px;
-                    background: root.empty ? #f2f5ef : #fefefc;
-                    if root.empty : EmptyFileList {
-                        label: "添加图片"; hint: "可多选 PNG、JPEG 图片"; running: ImagesPdfState.running;
-                        add => { ImagesPdfState.add-images(); }
-                    }
-                    if !root.empty : ListView {
-                        for item[i] in ImagesPdfState.files : ImageRow { width: parent.width; entry: item; index: i; }
-                    }
-                }
-            }
-        }
-        Rectangle {
-            height: 67px; border-width: 1px; border-color: #cfded5; border-radius: 9px; background: #edf3ed;
-            VerticalLayout {
-                padding-left: 15px; padding-right: 15px; alignment: center; spacing: 3px;
-                Text { text: "页面尺寸"; font-size: 14px; font-weight: 700; color: #215951; }
-                Text { text: "按图片比例生成页面，默认按 96 dpi 换算尺寸。透明区域铺白底。"; wrap: word-wrap; color: #4e655b; font-size: 12px; }
-            }
-        }
-        HorizontalLayout {
-            height: 42px; spacing: 9px;
-            Rectangle { width: 4px; border-radius: 2px; background: ImagesPdfState.error != "" ? #9d4334 : root.empty ? transparent : #126d68; }
-            VerticalLayout {
-                horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
-                Text {
-                    color: ImagesPdfState.error != "" ? #92392d : #365c50; font-size: 14px; font-weight: 600; overflow: elide;
-                    text: ImagesPdfState.running ? "正在导出…" : ImagesPdfState.error != "" ? "导出失败" : ImagesPdfState.saved ? "已保存，共 \{ImagesPdfState.files.length} 页" : root.empty ? "" : "可调整顺序，或直接导出";
-                }
-                if ImagesPdfState.running || ImagesPdfState.saved : Text { text: ImagesPdfState.output-path; overflow: elide; color: #596d67; font-size: 11px; }
-            }
-            Action {
-                label: "导出 PDF…"; primary: true; width: 128px; enabled: !root.empty && !ImagesPdfState.running;
-                invoked => { ImagesPdfState.export-pdf(); }
-            }
-        }
-        if ImagesPdfState.error != "" : TextEdit {
-            height: 64px; read-only: true; wrap: char-wrap; font-size: 13px;
-            accessible-label: "导出失败原因"; text: ImagesPdfState.error;
-        }
+    HorizontalLayout {
+        height: 34px; spacing: 5px;
+        ComboBox { current-index <=> ImagesPdfState.paper; model: ["随图片尺寸","A4","A3","自定义纸张"]; enabled: !root.busy; selected(_) => { ImagesPdfState.ready = false; } }
+        if ImagesPdfState.paper != 0: ComboBox { current-index <=> ImagesPdfState.side; model: ["纵向","横向"]; enabled: !root.busy; selected(_) => { ImagesPdfState.ready = false; } }
+        if ImagesPdfState.paper != 0: ComboBox { current-index <=> ImagesPdfState.fit; model: ["适应","填充","原始尺寸"]; enabled: !root.busy; selected(_) => { ImagesPdfState.ready = false; } }
+        if ImagesPdfState.paper != 0: CheckBox { text: "居中"; checked <=> ImagesPdfState.center; enabled: !root.busy; toggled => { ImagesPdfState.ready = false; } }
+        if ImagesPdfState.paper == 3: LineEdit { text <=> ImagesPdfState.mm-width; min-width: 0px; placeholder-text: "宽 mm"; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
+        if ImagesPdfState.paper == 3: LineEdit { text <=> ImagesPdfState.mm-height; min-width: 0px; placeholder-text: "高 mm"; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
+    }
+    HorizontalLayout {
+        height: 32px; spacing: 5px;
+        Text { text: "边距 mm"; vertical-alignment: center; color: #215951; }
+        Text { text: "上"; vertical-alignment: center; color: #215951; }
+        LineEdit { text <=> ImagesPdfState.top; min-width: 0px; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
+        Text { text: "右"; vertical-alignment: center; color: #215951; }
+        LineEdit { text <=> ImagesPdfState.right; min-width: 0px; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
+        Text { text: "下"; vertical-alignment: center; color: #215951; }
+        LineEdit { text <=> ImagesPdfState.bottom; min-width: 0px; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
+        Text { text: "左"; vertical-alignment: center; color: #215951; }
+        LineEdit { text <=> ImagesPdfState.left; min-width: 0px; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
+        if !ImagesPdfState.ready && root.total > 0: Text { text: "预览待更新"; color: #a66520; vertical-alignment: center; }
     }
 }

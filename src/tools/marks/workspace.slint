@@ -1,0 +1,179 @@
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, SpinBox, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Section } from "../page_tools/workspace.slint";
+export struct MarkOptions {
+    font: string,
+    ink: string,
+    points: int,
+    bold: bool,
+    angle: int,
+    kind: int,
+    template: string,
+    first: int,
+    start: int,
+    anchor: int,
+    margin-x: int,
+    margin-y: int,
+    mirror: bool,
+    prefix: string,
+    suffix: string,
+    digits: int,
+    pages: string,
+    content: string,
+    picture: bool,
+    opacity: int,
+    picture-width: int,
+    below: bool,
+    tile: bool,
+    gap: int,
+    center-x: float,
+    center-y: float
+}
+export struct MarkView {
+    path: string, picture-name: string, bitmap: image, page: int, pages: int,
+    file: int, files: int, status: string, saving: bool, pending: bool, ready: bool,
+}
+component Label inherits Text { color: #28463e; font-size: 13px; vertical-alignment: center; }
+export component MarkWorkspace inherits Rectangle {
+    in property <string> title;
+    in property <bool> numbers;
+    in-out property <MarkOptions> options;
+    in property <MarkView> view;
+    callback action(string);
+    private property <bool> bates: root.numbers && root.options.kind == 6;
+    private property <bool> lettering: root.numbers || !root.options.picture;
+    function changed() { root.action("refresh"); }
+    WorkspaceLayout {
+        padding-bottom: 14px; spacing: 10px;
+        HorizontalLayout {
+            height: 39px;
+            Text { text: root.title; color: #192e31; font-size: 28px; font-weight: 700; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.numbers: ComboBox {
+                width: 212px; enabled: !root.view.saving;
+                model: ["数字", "第 N 页", "第 N 页，共 T 页", "Page N of T", "罗马数字", "自定义模板", "Bates 跨文件连续编号"];
+                current-index: root.options.kind;
+                selected(_) => { root.options.kind = self.current-index; root.changed(); }
+            }
+            if !root.numbers: ComboBox {
+                width: 162px; enabled: !root.view.saving;
+                model: ["文字水印", "图片水印"]; current-index: root.options.picture ? 1 : 0;
+                selected(_) => { root.options.picture = self.current-index == 1; root.changed(); }
+            }
+        }
+        HorizontalLayout {
+            height: 36px; spacing: 6px;
+            Button { text: root.numbers ? "选择 PDF（可多选）" : "选择 PDF"; enabled: !root.view.saving; clicked => { root.action("open"); } }
+            LineEdit { text: root.view.path; read-only: true; min-width: 0px; horizontal-stretch: 1; placeholder-text: "尚未选择文件"; }
+            if root.view.files > 1: HorizontalLayout {
+                spacing: 3px;
+                    Button { text: "‹"; enabled: !root.view.saving && root.view.file > 1; clicked => { root.action("prev-file"); } }
+                Label { text: "\{root.view.file}/\{root.view.files}"; }
+                    Button { text: "›"; enabled: !root.view.saving && root.view.file < root.view.files; clicked => { root.action("next-file"); } }
+                    Button { text: "前移"; enabled: !root.view.saving && root.view.file > 1; clicked => { root.action("earlier"); } }
+                    Button { text: "后移"; enabled: !root.view.saving && root.view.file < root.view.files; clicked => { root.action("later"); } }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1; spacing: 12px;
+            Section {
+                width: 286px;
+                VerticalLayout {
+                    padding: 11px; spacing: 6px;
+                    Text { text: "样式与位置"; color: #203d38; font-size: 16px; font-weight: 600; }
+                    ScrollView {
+                        vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+                        VerticalLayout {
+                            padding-right: 7px; spacing: 6px;
+                        if root.numbers && root.options.kind == 5: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "模板"; width: 62px; } LineEdit { min-width: 0px; horizontal-stretch: 1; text: root.options.template; placeholder-text: "{num} / {total}"; accessible-label: "模板"; edited(t) => { root.options.template = t; root.changed(); } } }
+                        if root.numbers: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "从第几页开始"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 1; maximum: 999999; value: root.options.first; edited(n) => { root.options.first = n; root.changed(); } } }
+                        if root.numbers: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "起始编号"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 1; maximum: 99999999; value: root.options.start; edited(n) => { root.options.start = n; root.changed(); } } }
+                        if root.bates: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "前缀"; width: 62px; } LineEdit { min-width: 0px; horizontal-stretch: 1; text: root.options.prefix; placeholder-text: "如 DOC-"; accessible-label: "前缀"; edited(t) => { root.options.prefix = t; root.changed(); } } }
+                        if root.bates: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "后缀"; width: 62px; } LineEdit { min-width: 0px; horizontal-stretch: 1; text: root.options.suffix; placeholder-text: "可选"; accessible-label: "后缀"; edited(t) => { root.options.suffix = t; root.changed(); } } }
+                        if root.bates: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "补零位数"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 1; maximum: 12; value: root.options.digits; edited(n) => { root.options.digits = n; root.changed(); } } }
+                        if !root.numbers && root.lettering: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "文字"; width: 62px; } LineEdit { min-width: 0px; horizontal-stretch: 1; text: root.options.content; placeholder-text: "水印文字"; accessible-label: "文字"; edited(t) => { root.options.content = t; root.changed(); } } }
+                        if !root.lettering: Button { text: root.view.picture-name == "" ? "选择 PNG 或 JPEG" : "更换图片"; clicked => { root.action("picture"); } enabled: !root.view.saving; }
+                        if !root.lettering: Label { text: root.view.picture-name; wrap: char-wrap; }
+                        if !root.lettering: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "图片宽度 (mm)"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 1; maximum: 4000; value: root.options.picture-width; edited(n) => { root.options.picture-width = n; root.changed(); } } }
+                        if !root.numbers: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "页码"; width: 62px; } LineEdit { min-width: 0px; horizontal-stretch: 1; text: root.options.pages; placeholder-text: "留空全部，如 2,4-8"; accessible-label: "页码"; edited(t) => { root.options.pages = t; root.changed(); } } }
+                        if root.lettering: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "字体"; width: 62px; } LineEdit { min-width: 0px; horizontal-stretch: 1; text: root.options.font; placeholder-text: "留空自动选择本机字体"; accessible-label: "字体"; edited(t) => { root.options.font = t; root.changed(); } } }
+                        if root.lettering: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "颜色"; width: 62px; } LineEdit { min-width: 0px; horizontal-stretch: 1; text: root.options.ink; placeholder-text: "#126D68"; accessible-label: "颜色"; edited(t) => { root.options.ink = t; root.changed(); } } }
+                        if root.lettering: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "字号 (pt)"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 4; maximum: 300; value: root.options.points; edited(n) => { root.options.points = n; root.changed(); } } }
+                        if root.lettering: CheckBox { text: "加粗"; checked: root.options.bold; toggled => { root.options.bold = self.checked; root.changed(); } }
+                        if root.numbers: HorizontalLayout {
+                            height: 34px;
+                            Label { text: "旋转"; horizontal-stretch: 1; }
+                            ComboBox { model: ["0°","90°","180°","270°"]; width: 120px; current-index: root.options.angle / 90;
+                                selected(_) => { root.options.angle = self.current-index * 90; root.changed(); }
+                            }
+                        }
+                        if !root.numbers: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "旋转 (°)"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: -180; maximum: 180; value: root.options.angle; edited(n) => { root.options.angle = n; root.changed(); } } }
+                        if root.numbers: Rectangle {
+                            height: 93px;
+                            for pos[k] in ["左上","上中","右上","左中","居中","右中","左下","下中","右下"]: Button {
+                                width: parent.width / 3 - 3px; height: 29px;
+                                x: mod(k,3) * (self.width + 3px); y: floor(k/3) * 31px;
+                                text: pos; primary: root.options.anchor == k;
+                                clicked => { root.options.anchor = k; root.changed(); }
+                            }
+                        }
+                        if root.numbers && mod(root.options.anchor,3) != 1: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "水平边距 (mm)"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 0; maximum: 999; value: root.options.margin-x; edited(n) => { root.options.margin-x = n; root.changed(); } } }
+                        if root.numbers && floor(root.options.anchor/3) != 1: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "垂直边距 (mm)"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 0; maximum: 999; value: root.options.margin-y; edited(n) => { root.options.margin-y = n; root.changed(); } } }
+                        if root.numbers: CheckBox { text: "偶数页左右镜像"; checked: root.options.mirror; toggled => { root.options.mirror = self.checked; root.changed(); } }
+                        if !root.numbers: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "不透明度 (%)"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 1; maximum: 100; value: root.options.opacity; edited(n) => { root.options.opacity = n; root.changed(); } } }
+                        if !root.numbers: CheckBox { text: "放在正文下方"; checked: root.options.below; toggled => { root.options.below = self.checked; root.changed(); } }
+                        if !root.numbers: CheckBox { text: "平铺水印"; checked: root.options.tile; toggled => { root.options.tile = self.checked; root.changed(); } }
+                        if !root.numbers && root.options.tile: HorizontalLayout { height: 34px; spacing: 6px; Label { text: "平铺间距 (mm)"; horizontal-stretch: 1; } SpinBox { width: 120px; minimum: 1; maximum: 999; value: root.options.gap; edited(n) => { root.options.gap = n; root.changed(); } } }
+                        if !root.numbers: Button { text: "恢复居中"; clicked => { root.options.center-x = 0.5; root.options.center-y = 0.5; root.changed(); } }
+                        Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                }
+                if root.view.saving: TouchArea {}
+            }
+            Rectangle {
+                horizontal-stretch: 1; min-width: 0px; background: #e7ede8; border-radius: 10px;
+                VerticalLayout {
+                    padding: 10px; spacing: 6px;
+                    HorizontalLayout {
+                        height: 34px;
+                    Button { text: "上一页"; enabled: !root.view.saving && root.view.page > 1; clicked => { root.action("prev"); } }
+                        Label { text: "\{root.view.page} / \{root.view.pages}"; horizontal-alignment: center; horizontal-stretch: 1; }
+                    Button { text: "下一页"; enabled: !root.view.saving && root.view.page < root.view.pages; clicked => { root.action("next"); } }
+                    }
+                    frame := Rectangle {
+                        clip: true; vertical-stretch: 1;
+                        if root.view.bitmap.width > 0: Rectangle {
+                            property <float> ratio: root.view.bitmap.width / max(1,root.view.bitmap.height);
+                            width: min(frame.width, frame.height*self.ratio); height: self.width / max(0.0001,self.ratio);
+                            x: (frame.width - self.width)/2; y: (frame.height - self.height)/2;
+                            Image { source: root.view.bitmap; width: parent.width; height: parent.height; image-fit: fill; }
+                            drag := TouchArea {
+                                accessible-role: image; accessible-label: "水印定位预览";
+                                enabled: !root.numbers && !root.view.saving; mouse-cursor: crosshair;
+                                pointer-event(event) => {
+                                    if event.kind == PointerEventKind.up {
+                                        root.options.center-x = max(0,min(1,self.mouse-x / self.width));
+                                        root.options.center-y = max(0,min(1,self.mouse-y / self.height));
+                                        root.changed();
+                                    }
+                                }
+                            }
+                            if drag.pressed: Rectangle { width: 14px; height: 14px; border-radius: 7px; border-width: 2px; border-color: #126d68; background: #ffffffaa; x: drag.mouse-x - 7px; y: drag.mouse-y - 7px; }
+                        }
+                        if root.view.bitmap.width == 0: Label { text: root.view.pending ? "生成预览…" : "选择 PDF 查看效果"; horizontal-alignment: center; }
+                    }
+                    Label { text: root.numbers ? "新增编号以矢量轮廓绘制，原文保持不变。" : "在预览页点击或拖动，松开时定位水印中心。"; font-size: 12px; wrap: word-wrap; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px; height: 56px;
+            TextEdit { text: root.view.status; read-only: true; wrap: char-wrap; horizontal-stretch: 1; min-width: 0px; font-size: 13px; }
+            Button { text: root.view.saving ? "保存中…" : root.view.files > 1 ? "批量另存" : "另存 PDF"; primary: true;
+                enabled: root.view.ready && !root.view.pending && !root.view.saving;
+                clicked => { root.action("save"); }
+            }
+        }
+    }
+}

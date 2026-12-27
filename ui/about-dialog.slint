@@ -1,0 +1,97 @@
+import { AboutSlint } from "std-widgets.slint";
+
+export component AboutDialog inherits Rectangle {
+    in property <string> product-name;
+    in property <string> app-version;
+    callback dismiss();
+    background: #142e2a52;
+    init => { close-button.focus(); }
+
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        width: 464px; height: 232px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 16px; background: #fefefc;
+        drop-shadow-color: #10292324;
+        drop-shadow-blur: 24px; drop-shadow-offset-y: 8px;
+        // Only clicks outside the dialog should dismiss it.
+        TouchArea { }
+
+        Rectangle {
+            height: 96px; y: 0px;
+            border-top-left-radius: 16px; border-top-right-radius: 16px;
+            background: @linear-gradient(100deg, #e2f1ea, #f2f6ef);
+            HorizontalLayout {
+                padding-left: 24px; padding-right: 56px; spacing: 14px;
+                Image { source: @image-url("icons/logo.svg"); width: 46px; image-fit: contain; }
+                VerticalLayout {
+                    alignment: center; spacing: 4px;
+                    HorizontalLayout {
+                        height: 30px; alignment: start; spacing: 10px;
+                        Text {
+                            text: root.product-name; color: #192e31;
+                            font-size: 22px; font-weight: 700; vertical-alignment: center;
+                        }
+                        if root.app-version != "": VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: version.preferred-width + 16px; height: 22px;
+                                border-radius: 11px; background: #cde7dd;
+                                version := Text {
+                                    text: "v" + root.app-version; color: #0b6056;
+                                    font-size: 12px; font-weight: 600;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    Text { text: "文件仅在本机处理"; font-size: 13px; color: #46645c; }
+                }
+            }
+            close-button := FocusScope {
+                width: 32px; height: 32px; x: parent.width - self.width - 12px; y: 12px;
+                accessible-role: button; accessible-label: "关闭";
+                accessible-action-default => { root.dismiss(); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape || e.text == Key.Return || e.text == " " {
+                        root.dismiss();
+                        return accept;
+                    }
+                    if e.text == Key.Tab { return accept; }
+                    return reject;
+                }
+                Rectangle {
+                    border-radius: 8px;
+                    background: hit.pressed ? #c6ded5 : hit.has-hover ? #dcebe3 : transparent;
+                    Path {
+                        width: 12px; height: 12px; x: 10px; y: 10px;
+                        stroke: #405f57; stroke-width: 1.6px;
+                        commands: "M 0 0 L 12 12 M 12 0 L 0 12";
+                    }
+                }
+                hit := TouchArea { mouse-cursor: pointer; clicked => { root.dismiss(); } }
+            }
+        }
+
+        HorizontalLayout {
+            y: 96px; height: parent.height - self.y;
+            padding-left: 26px; padding-right: 14px; spacing: 12px;
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1; spacing: 5px;
+                Text { text: "开源许可"; font-size: 15px; font-weight: 700; color: #192e31; }
+                Text { text: "本工具与 Ghostscript 采用 GNU AGPL v3。"; color: #465c54; font-size: 13px; }
+                Text { text: "可按许可修改和再分发，不提供担保。"; color: #465c54; font-size: 13px; }
+                Text { text: "完整条款见 LICENSE 文件。"; color: #465c54; font-size: 13px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 1px; height: 84px; background: #dde6df; }
+            }
+            VerticalLayout {
+                alignment: center;
+                AboutSlint { width: 136px; height: 110px; }
+            }
+        }
+    }
+}

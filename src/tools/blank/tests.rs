@@ -4,8 +4,7 @@ use tempfile::tempdir;
 use crate::pdf::render::Document;
 use super::detection::{is_blank, save, scan, thumbnails};
 
-#[path = "fixture.rs"]
-mod fixture;
+use crate::pdf::fixture;
 
 #[test]
 fn exact_white_fraction_counts_all_three_channels_without_rounding() {
@@ -157,4 +156,44 @@ fn changed_source_requires_a_fresh_preview_before_saving() {
     assert!(thumbnails(&updated, 0, 8).unwrap().is_empty());
     save(&input, &out, &updated).unwrap();
     assert_eq!(Document::open(&out).unwrap().len(), 1);
+}
+
+#[test]
+fn review_and_threshold_changes_keep_manual_decisions_and_original_pages(){
+    use super::detection::{Choices,Options,scan_with};
+    let dir=tempdir().unwrap();
+    let path=dir.path().join("scan.pdf");
+    fixture::pdf(&path,&[
+        (100,100,"0 0 100 3 re f"),
+        (100,100,""),
+        (100,100,"BT /F1 9 Tf 48 48 Td (1) Tj ET"),
+        (100,100,"0 0 100 100 re f")
+    ]);
+    let mut options=Options{ratio:9900,ignore:5,text:true,..Options::default()};
+    let mut plan=scan_with(&path,options,Choices::default()).unwrap();
+    assert_eq!(plan.removed,[1,2]);
+    plan.mark(2);
+    assert_eq!(plan.removed,[1]);
+    options.ignore=0;
+    options.ratio=9700;
+    let mut plan=scan_with(&path,options,plan.choices).unwrap();
+    assert_eq!(plan.removed,[1]);
+    plan.mark(-1);
+    assert_eq!(plan.removed,[2]);
+    plan.mark(0);
+    assert_eq!(plan.removed,[1,2]);
+    let out=dir.path().join("final.pdf");
+    save(&path,&out,&plan).unwrap();
+    assert_eq!(Document::open(&out).unwrap().len(),2);
+}
+
+#[test]
+fn fractional_percent_is_not_rounded_and_denoise_is_optional(){
+    use super::detection::{Options,classify};
+    let mut img=RgbImage::from_pixel(100,100,Rgb([255;3]));
+    img.put_pixel(5,5,Rgb([236;3]));
+    let strict=Options{ratio:10000,..Options::default()};
+    assert!(!classify(&img,strict));
+    assert!(classify(&img,Options{ratio:9999,..strict}));
+    assert!(classify(&crate::pdf::scans::mean(&img),strict));
 }

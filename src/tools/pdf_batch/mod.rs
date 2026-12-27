@@ -97,13 +97,13 @@ impl Draft {
         true
     }
 
-    pub(super) fn start(&self, window: &AppWindow, operation: Operation, update: fn(&AppWindow, PdfBatchStatus)) {
+    pub(super) fn start(&self, window: &AppWindow, operation: Operation, dpi: Option<u32>, update: fn(&AppWindow, PdfBatchStatus)) {
         let paths = Arc::clone(&self.paths.borrow());
         let directory = self.directory.borrow().clone();
         update(window, PdfBatchStatus { running: true, ..Default::default() });
         if let Err(error) = jobs::run(
             window.as_weak(),
-            move || convert(operation, &paths, directory.as_deref()),
+            move || convert_with_options(operation, &paths, directory.as_deref(), dpi),
             move |window, report| update(&window, status(operation, report)),
         ) {
             update(window, PdfBatchStatus {
@@ -124,13 +124,21 @@ struct Report {
     details: String,
 }
 
+#[cfg(test)]
 fn convert(operation: Operation, paths: &[PathBuf], directory: Option<&Path>) -> Report {
+    convert_with_options(operation,paths,directory,None)
+}
+
+fn convert_with_options(operation: Operation, paths: &[PathBuf], directory: Option<&Path>,dpi:Option<u32>) -> Report {
     let mut report = Report::default();
     let mut failures = String::new();
     for source in paths {
         let result = directory.or_else(|| source.parent())
             .ok_or_else(|| "无法确定源文件所在目录，请选择保存目录。".to_owned())
-            .and_then(|dir| ghostscript::convert(operation, source, dir));
+            .and_then(|dir| match (operation,dpi) {
+                (Operation::Flatten,Some(dpi))=>super::flatten::rasterize(source,dir,dpi),
+                _=>ghostscript::convert(operation, source, dir),
+            });
         match result {
             Ok((target, warning)) => {
                 report.saved += 1;
@@ -208,7 +216,11 @@ macro_rules! bind_pdf_batch {
             state.on_start(move || {
                 let Some(window) = weak.upgrade() else { return };
                 if window.global::<$state>().get_can_start() {
-                    draft.start(&window, operation, |window, status| window.global::<$state>().set_status(status));
+                    let dpi=if matches!(operation,Operation::Flatten) {
+                        let settings=window.global::<crate::FlattenState>();
+                        settings.get_raster().then_some(settings.get_dpi().clamp(36,600) as u32)
+                    }else{None};
+                    draft.start(&window, operation, dpi, |window, status| window.global::<$state>().set_status(status));
                 }
             });
         }

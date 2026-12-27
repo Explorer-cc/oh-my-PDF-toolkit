@@ -1,0 +1,170 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct ToolCard { key: string, title: string, icon: image, group-key: string }
+export struct ToolGroup { key: string, title: string, cards: [ToolCard] }
+
+component NavButton inherits FocusScope {
+    in property <string> label;
+    in property <bool> highlighted;
+    callback invoke();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.invoke(); }
+    key-pressed(e) => {
+        if e.text == Key.Return || e.text == " " {
+            root.invoke();
+            return accept;
+        }
+        return reject;
+    }
+    Rectangle {
+        border-radius: 8px;
+        border-width: root.has-focus ? 1px : 0px;
+        border-color: #126d68;
+        background: root.highlighted ? #cfe8df : hit.has-hover ? #dfeae3 : transparent;
+        @children
+        hit := TouchArea { mouse-cursor: pointer; clicked => { root.invoke(); } }
+    }
+}
+
+component ToolTile inherits NavButton {
+    in property <ToolCard> card;
+    height: 35px;
+    label: root.card.title;
+    HorizontalLayout {
+        padding-left: 17px; padding-right: 5px; spacing: 9px;
+        Image { source: root.card.icon; width: 18px; image-fit: contain; }
+        Text {
+            text: root.card.title; color: root.highlighted ? #07584f : #284740;
+            font-weight: root.highlighted ? 700 : 400; font-size: 14px;
+            min-width: 0px; horizontal-stretch: 1; overflow: elide; vertical-alignment: center;
+        }
+    }
+}
+
+component Category inherits Rectangle {
+    in property <ToolGroup> group;
+    in property <ToolCard> current;
+    in property <bool> expanded;
+    callback toggle();
+    callback select-tool(ToolCard);
+    height: 38px + (root.expanded ? root.group.cards.length * 35px + 6px : 0px);
+    NavButton {
+        x: 0px; y: 0px; height: 38px; width: parent.width;
+        label: root.group.title + (root.expanded ? "，已展开" : "，已收起");
+        invoke => { root.toggle(); }
+        HorizontalLayout {
+            padding-left: 7px; padding-right: 9px; spacing: 6px;
+            Text {
+                text: root.group.title;
+                font-weight: 600; font-size: 14px; vertical-alignment: center;
+                color: root.expanded ? #126d68 : #25413c; horizontal-stretch: 1;
+            }
+            if !root.expanded && root.group.key == root.current.group-key: Rectangle {
+                width: 6px; height: 6px; border-radius: 3px; background: #126d68;
+            }
+            Text {
+                text: root.group.cards.length; color: #61776f; font-size: 12px;
+                vertical-alignment: center; horizontal-alignment: center; width: 12px;
+            }
+            Rectangle {
+                width: 11px;
+                Path {
+                    x: 1px; y: (parent.height - 8px) / 2; width: 9px; height: 8px;
+                    stroke: #4d6d64; stroke-width: 1.5px;
+                    commands: root.expanded ? "M 1 2 L 5 6 L 9 2" : "M 3 0 L 7 4 L 3 8";
+                }
+            }
+        }
+    }
+    if root.expanded: VerticalLayout {
+        x: 0px; y: 38px; width: parent.width;
+        height: root.group.cards.length * 35px;
+        for card in root.group.cards: ToolTile {
+            card: card;
+            highlighted: root.current.key == card.key;
+            invoke => { root.select-tool(card); }
+        }
+    }
+}
+
+export component ToolSidebar inherits Rectangle {
+    in property <string> product-name;
+    in property <string> app-version;
+    callback show-about();
+    in property <[ToolGroup]> groups;
+    in property <ToolCard> current;
+    in-out property <string> open-group;
+    in-out property <string> query;
+    in property <[ToolCard]> matches;
+    callback select-tool(ToolCard);
+    width: 184px; background: #edf1eb;
+    VerticalLayout {
+        padding-left: 10px; padding-right: 10px; padding-top: 13px; padding-bottom: 8px;
+        spacing: 9px;
+        HorizontalLayout {
+            height: 43px; padding-left: 3px; spacing: 9px;
+            Image { source: @image-url("icons/logo.svg"); width: 32px; image-fit: contain; }
+            VerticalLayout {
+                Text { text: "文档工作台"; font-size: 19px; font-weight: 700; color: #192e31; vertical-alignment: center; }
+                Text { text: root.product-name; font-size: 12px; color: #126d68; vertical-alignment: center; }
+            }
+        }
+        HorizontalLayout {
+            height: 33px; spacing: 3px;
+            LineEdit {
+                text <=> root.query; placeholder-text: "搜索工具"; accessible-label: "搜索工具";
+                min-width: 0px; horizontal-stretch: 1;
+                accepted(value) => {
+                    if root.matches.length > 0 { root.select-tool(root.matches[0]); }
+                }
+            }
+            if root.query != "": NavButton {
+                width: 26px; label: "清除搜索"; invoke => { root.query = ""; }
+                Text { text: "×"; color: #365951; font-size: 20px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        if root.query == "": ScrollView {
+            vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 1px;
+                for group in root.groups: Category {
+                    group: group; current: root.current;
+                    expanded: root.open-group == group.key;
+                    toggle => { root.open-group = root.open-group == group.key ? "" : group.key; }
+                    select-tool(card) => { root.select-tool(card); }
+                }
+            }
+        }
+        if root.query != "": ScrollView {
+            vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                spacing: 2px;
+                if root.matches.length == 0: Text {
+                    text: "未找到工具"; height: 42px; horizontal-alignment: center;
+                    vertical-alignment: center; font-size: 14px; color: #536a61;
+                }
+                for card in root.matches: ToolTile {
+                    card: card; highlighted: root.current.key == card.key;
+                    invoke => { root.select-tool(card); }
+                }
+            }
+        }
+        NavButton {
+            height: 31px; label: "关于";
+            invoke => { root.show-about(); }
+            HorizontalLayout {
+                padding-left: 7px; padding-right: 9px; spacing: 7px;
+                Image { width: 16px; image-fit: contain; source: @image-url("icons/info.svg"); }
+                Text {
+                    text: "关于"; color: #47645b; font-size: 13px;
+                    horizontal-stretch: 1; vertical-alignment: center;
+                }
+                Text {
+                    text: root.app-version == "" ? "" : "v" + root.app-version;
+                    font-size: 12px; color: #5c736a; vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

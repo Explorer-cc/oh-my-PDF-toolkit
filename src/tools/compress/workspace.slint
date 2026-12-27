@@ -1,0 +1,82 @@
+import { ComboBox, SpinBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
+import { Section, Action } from "../page_tools/workspace.slint";
+
+export global CompressState {
+    in property<string> source;
+    in property<string> message;
+    in property<bool> busy;
+    in property<image> before;
+    in property<image> after;
+    in property<int> pages;
+    in-out property<int> page:1;
+    in-out property<int> mode:1;
+    in-out property<int> level:1;
+    in-out property<int> dpi:150;
+    in-out property<string> target;
+    in property<string> summary;
+    callback choose();
+    callback start(bool);
+    callback reset();
+    callback view(int);
+}
+component Picture inherits Section {
+    in property<string> label;
+    in property<image> bitmap;
+    horizontal-stretch:1;
+    VerticalLayout {
+        padding:8px;spacing:5px;
+        Text {text:root.label;font-size:14px;font-weight:600;color:#1b4b43;horizontal-alignment:center;}
+        Image {source:root.bitmap; image-fit:contain; min-width:0px; min-height:0px; horizontal-stretch:1;vertical-stretch:1;}
+    }
+}
+export component CompressWorkspace inherits Rectangle {
+    in property<string> title;
+    private property<bool> ready: !CompressState.busy && CompressState.source!="";
+    WorkspaceLayout {
+        padding-bottom:16px; spacing:8px;
+        HorizontalLayout {
+            height:42px;spacing:10px;
+            Text {text:root.title;font-size:27px;font-weight:700;color:#192e31;vertical-alignment:center;}
+            Text {text:CompressState.source;min-width:0px;horizontal-stretch:1;overflow:elide;font-size:13px;color:#52655f;vertical-alignment:center;}
+            Action {label:"选择 PDF（可多选）";width:156px;height:35px;enabled:!CompressState.busy;invoked=>{CompressState.choose();}}
+        }
+        Section {
+            height:122px;
+            VerticalLayout {
+                padding:10px;spacing:6px;
+                HorizontalLayout {
+                    height:32px;spacing:8px;
+                    ComboBox { model:["无损结构压缩","智能压缩图片","整页图片化"];current-index <=> CompressState.mode;width:146px;enabled:!CompressState.busy;selected(_)=>{CompressState.reset();} }
+                    ComboBox {model:["轻度","均衡","强力"];current-index <=> CompressState.level;width:106px;enabled:!CompressState.busy && CompressState.mode!=0;selected(_)=>{CompressState.reset();}}
+                    Text {text:"目标 MB";vertical-alignment:center;color:#264740;}
+                    LineEdit {placeholder-text:"可选";min-width:68px;horizontal-stretch:1;text <=> CompressState.target;enabled:!CompressState.busy;edited(_)=>{CompressState.reset();}}
+                    Text {text:"DPI";vertical-alignment:center;color:#264740;}
+                    SpinBox {width:106px;minimum:36;maximum:1200;value <=> CompressState.dpi;enabled:!CompressState.busy && CompressState.mode==2;edited(_)=>{CompressState.reset();}}
+                }
+                Text { text: CompressState.mode==0 ? "仅重组对象与压缩数据流，文件大小可能不变。" :
+                    CompressState.mode==1 ? "保留文字和矢量内容，只重编码能够缩小的图片。目标体积按每份文件计算。" :
+                    "整页转为图片，文字无法搜索，表单与批注不可编辑。目标体积较小时会降低分辨率。";
+                    font-size:13px;color:#52655f;wrap:word-wrap; }
+                Text {text: "所有模式保留书签。改写文档会使数字签名失效。多选时预览第一份。";font-size:13px;color:#52655f;}
+            }
+        }
+        HorizontalLayout {
+            height:33px;spacing:6px;
+            Action {label:"压缩预览";width:96px;enabled:root.ready;invoked=>{CompressState.start(true);}}
+            Text {text:CompressState.summary; min-width:0px;horizontal-stretch:1;overflow:elide;font-size:13px;color:#126d68;vertical-alignment:center;}
+            if CompressState.pages>0: SpinBox {width:96px;minimum:1;maximum:max(1,CompressState.pages);value <=> CompressState.page;enabled:root.ready;edited(n)=>{CompressState.view(n);}}
+            if CompressState.pages>0: Text {text:"/ \{CompressState.pages} 页";vertical-alignment:center;color:#264740;}
+        }
+        HorizontalLayout {
+            spacing:10px;vertical-stretch:1;
+            Picture {label:"原件";bitmap:CompressState.before;}
+            Picture {label:"压缩后";bitmap:CompressState.after;}
+        }
+        HorizontalLayout {
+            height:80px;spacing:10px;
+            TextEdit {text:CompressState.busy ? "正在处理，请稍候…" : CompressState.message;read-only:true;horizontal-stretch:1;min-width:0px;}
+            Action {label:"压缩并另存";width:120px;height:42px;primary:true;enabled:root.ready;invoked=>{CompressState.start(false);}}
+        }
+    }
+}

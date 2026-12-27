@@ -1,0 +1,18 @@
+import { ScanStudio, ScanView } from "../enhance/studio.slint";
+
+export global DeskewState {
+    in property <ScanView> view;
+    in-out property <string> ranges;
+    callback command(string,int);
+    callback adjust(string,int);
+    callback region(float,float,float,float);
+}
+export component DeskewWorkspace inherits ScanStudio {
+    feature: "deskew";
+    description: "自动检测 ±10° 内的倾斜，不确定时保留原页。也可按 0.1° 手动调整。校正过的页面转为图片。";
+    view: DeskewState.view;
+    ranges <=> DeskewState.ranges;
+    command(cmd,param) => { DeskewState.command(cmd,param); }
+    adjust(id,v) => { DeskewState.adjust(id,v); }
+    region(x1,y1,x2,y2) => { DeskewState.region(x1,y1,x2,y2); }
+}

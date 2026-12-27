@@ -6,6 +6,7 @@ export global ImposeState {
     in-out property <string> pages;
     in-out property <int> cols: 4;
     in-out property <int> rows: 3;
+    in-out property <int> gap: 0;
     in-out property <int> paper: 0;
     in property <image> bitmap;
     in property <int> current;
@@ -106,6 +107,12 @@ export component ImposeWorkspace inherits Rectangle {
                         edited(n) => { ImposeState.rows = n; ImposeState.invalidate(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
+                    Label { text: "间距 mm"; }
+                    SpinBox {
+                        width: 86px; minimum: 0; maximum: 200; value: ImposeState.gap;
+                        accessible-label: "页间距（毫米）"; enabled: !ImposeState.running;
+                        edited(n) => { ImposeState.gap = n; ImposeState.invalidate(); }
+                    }
                     Label { text: "画布"; }
                     ComboBox {
                         width: 145px; model: ["原尺寸展开", "固定 A4 纸张"];
@@ -168,7 +175,7 @@ export component ImposeWorkspace inherits Rectangle {
         HorizontalLayout {
             height: 42px; spacing: 9px;
             Label {
-                text: ImposeState.message != "" ? ImposeState.message : "复制当前拼版，或将全部拼版另存为 PDF。";
+                text: ImposeState.message != "" ? ImposeState.message : "复制当前整图，保存 PDF 时保留文字与矢量。";
                 min-width: 0px; horizontal-stretch: 1; overflow: elide;
             }
             Button { text: "保存 PDF"; width: 100px; enabled: root.ready && !ImposeState.running; clicked => { ImposeState.save(); } }

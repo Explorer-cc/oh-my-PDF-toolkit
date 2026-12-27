@@ -1,39 +1,49 @@
-import { PageWorkspace } from "../page_tools/workspace.slint";
+import { Button, LineEdit, ComboBox, SpinBox, CheckBox } from "std-widgets.slint";
+import { PageEditor, PageTile } from "../page_tools/editor.slint";
 
 export global ReorderState {
-    in property <string> source;
-    in property <string> output;
-    in property <string> count-label;
-    in-out property <string> selector;
-    in property <bool> running;
+    in-out property <string> source;
     in-out property <string> message;
     in-out property <bool> failed;
-    callback pick-source();
-    callback pick-output();
-    callback submit();
+    in-out property <bool> busy;
+    in-out property <[PageTile]> tiles;
+    in-out property <int> total;
+    in-out property <int> offset;
+    in-out property <int> marked;
+    in-out property <image> zoom;
+    in-out property <bool> zoomed;
+    in-out property <string> zoom-caption;
+    in-out property <string> jump;
+    in-out property <int> mode;
+    in-out property <string> selector;
+    in-out property <int> replacement: 1;
+    callback act(string,int,int);
 }
 
-export component ReorderWorkspace inherits PageWorkspace {
-    title: "重排页面";
-    subtitle: "按新的页序另存整份文档。";
-    instruction: "按新顺序列出全部页码，每页恰好一次。连续的页码可以写成范围。";
-    example: "例如：3,1-2,4";
-    action-label: "重排并保存";
-    folder-output: false;
-    source: ReorderState.source;
-    output: ReorderState.output;
-    count-label: ReorderState.count-label;
-    selector <=> ReorderState.selector;
-    running: ReorderState.running;
-    failed: ReorderState.failed;
-    message: ReorderState.message;
-    pick-source => { ReorderState.pick-source(); }
-    pick-output => { ReorderState.pick-output(); }
-    submit => { ReorderState.submit(); }
-    edit-selector => {
-        if ReorderState.count-label != "" {
-            ReorderState.message = "";
-            ReorderState.failed = false;
-        }
+export component ReorderWorkspace inherits PageEditor {
+    help: "添加一份或多份 PDF。拖动缩略图排序，也可勾选后输入目标位置移动。";
+    source : ReorderState.source;
+    message : ReorderState.message;
+    failed : ReorderState.failed;
+    busy : ReorderState.busy;
+    tiles : ReorderState.tiles;
+    total : ReorderState.total;
+    offset : ReorderState.offset;
+    marked : ReorderState.marked;
+    zoom : ReorderState.zoom;
+    zoomed : ReorderState.zoomed;
+    zoom-caption : ReorderState.zoom-caption;
+    jump <=> ReorderState.jump;
+    act(op,i,j) => { ReorderState.act(op,i,j); }
+    draggable: true;
+    manual: ReorderState.mode == 0;
+    HorizontalLayout {
+        height: 34px; spacing: 6px;
+        ComboBox { model: ["手动排序","缩略图排序"]; current-index <=> ReorderState.mode; enabled: !root.busy; selected(_) => { root.act("refresh",0,0); } }
+        if root.manual: LineEdit { text <=> ReorderState.selector; placeholder-text: "全部原页码，如 3,1-2,4"; min-width: 0px; horizontal-stretch: 1; enabled: !root.busy; }
+        Button { text: "一键倒序"; enabled: !root.busy && root.total > 0; clicked => { root.act("reverse",0,0); } }
+        if !root.manual: Button { text: "替换选中页"; enabled: !root.busy && root.marked == 1; clicked => { root.act("replace",0,0); } }
+        if !root.manual: SpinBox { minimum: 1; maximum: 1000000; value <=> ReorderState.replacement; enabled: !root.busy; accessible-label: "从新 PDF 的第几页替换"; }
+        if !root.manual: Text { text: "新文件页码"; color: #215951; vertical-alignment: center; }
     }
 }

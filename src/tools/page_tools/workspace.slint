@@ -1,4 +1,4 @@
-import { LineEdit, TextEdit } from "std-widgets.slint";
+import { ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
 import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
 
 export component Action inherits FocusScope {
@@ -63,6 +63,7 @@ export component PageWorkspace inherits Rectangle {
     in property <string> example;
     in property <string> action-label;
     in property <bool> folder-output;
+    in-out property <int> method;
     in property <string> source;
     in property <string> count-label;
     in property <string> output;
@@ -91,14 +92,20 @@ export component PageWorkspace inherits Rectangle {
             path: root.source; note: root.count-label; busy: root.running; choose => { root.pick-source(); }
         }
         Section {
-            height: root.show-rule-tools ? 174px : 126px;
+            height: root.folder-output ? (root.method == 4 ? 178px : 136px) : root.show-rule-tools ? 174px : 126px;
             VerticalLayout {
                 padding: 13px; spacing: 5px;
                 HorizontalLayout {
-                    height: root.show-rule-tools ? 28px : 24px; spacing: 10px;
+                    height: root.folder-output ? 34px : root.show-rule-tools ? 28px : 24px; spacing: 10px;
                     Text { text: "02"; font-weight: 700; font-size: 13px; color: #26746a; vertical-alignment: center; }
                     Text { text: "页码与顺序"; font-size: 17px; font-weight: 700; color: #192e31; }
                     Rectangle { horizontal-stretch: 1; }
+                    if root.folder-output: ComboBox {
+                        width: 182px; model: ["页码范围","固定页数","逐页拆分","奇偶分开","多组范围"];
+                        enabled: !root.running;
+                        current-index <=> root.method;
+                        selected(_) => { root.edit-selector(); }
+                    }
                     if root.show-rule-tools: Action {
                         width: 66px; label: "奇数页"; enabled: !root.running;
                         invoked => { root.selector = "2n+1"; root.edit-selector(); }
@@ -109,7 +116,10 @@ export component PageWorkspace inherits Rectangle {
                     }
                 }
                 Text { text: root.instruction; color: #52655f; font-size: 13px; wrap: word-wrap; }
-                LineEdit {
+                if root.method == 4: TextEdit {
+                    height: 84px; enabled: !root.running; text <=> root.selector; accessible-label: "每行一组页码"; edited => {root.edit-selector();}
+                }
+                if root.method <= 1: LineEdit {
                     height: 35px; enabled: !root.running; text <=> root.selector;
                     placeholder-text: root.example; accessible-label: "页码与顺序";
                     edited(text) => { root.edit-selector(); }
@@ -133,7 +143,7 @@ export component PageWorkspace inherits Rectangle {
             Text { min-width: 0px; horizontal-stretch: 1; color: #50665b; font-size: 12px; wrap: word-wrap; vertical-alignment: center;
                 text: root.folder-output ? "文件按“原名-001.pdf”依次命名，不覆盖已有文件。" : "结果另存为新文件，不覆盖已有文件。"; }
             Action { width: 132px; primary: true; label: root.running ? "处理中…" : root.action-label;
-                enabled: !root.running && root.count-label != "" && root.output != "" && root.selector != "" && root.selector-valid; invoked => { root.submit(); } }
+                enabled: !root.running && root.count-label != "" && root.output != "" && (root.selector != "" || root.method == 2 || root.method == 3) && root.selector-valid; invoked => { root.submit(); } }
         }
         if root.message != "": HorizontalLayout {
             min-height: 50px; max-height: 100px; spacing: 8px;

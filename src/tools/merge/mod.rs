@@ -8,9 +8,16 @@ use crate::{
     pdf::{self, MergeInput},
 };
 
+#[derive(Clone)]
+struct Row {
+    path: PathBuf,
+    pages: String,
+    reversed: bool,
+}
+
 struct Draft {
     window: Weak<AppWindow>,
-    inputs: RefCell<Vec<MergeInput>>,
+    inputs: RefCell<Vec<Row>>,
     output: RefCell<Option<PathBuf>>,
     notify: ModelNotify,
 }
@@ -26,11 +33,16 @@ impl Model for Draft {
     fn row_data(&self, index: usize) -> Option<MergeRow> {
         let inputs = self.inputs.borrow();
         let item = inputs.get(index)?;
-        let name = item.path.file_name().unwrap_or_else(|| item.path.as_os_str());
+        let name = item
+            .path
+            .file_name()
+            .unwrap_or_else(|| item.path.as_os_str());
         Some(MergeRow {
             name: name.to_string_lossy().as_ref().into(),
             path: item.path.to_string_lossy().as_ref().into(),
             pages: item.pages.as_str().into(),
+            reversed: item.reversed,
+            picture: pdf::page_edit::is_picture(&item.path),
         })
     }
 
@@ -39,13 +51,15 @@ impl Model for Draft {
     }
 }
 
-fn sort_by_file_name(inputs: &mut [MergeInput]) {
+fn sort_by_file_name(inputs: &mut [Row]) {
     inputs.sort_by(|a, b| super::compare_file_names(&a.path, &b.path));
 }
 
 impl Draft {
     fn edit(&self, action: impl FnOnce(&MergeState<'_>) -> bool) {
-        let Some(window) = self.window.upgrade() else { return };
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
         let state = window.global::<MergeState>();
         if !state.get_running() && action(&state) {
             clear_result(&state);
@@ -54,15 +68,22 @@ impl Draft {
 
     fn add(&self) {
         self.edit(|_| {
-            let Some(paths) = pdf_dialog().set_title("添加 PDF 文件").pick_files() else {
+            let Some(paths) = FileDialog::new()
+                .add_filter("PDF 或图片", &["pdf", "jpg", "jpeg", "png"])
+                .set_title("添加 PDF 或图片")
+                .pick_files()
+            else {
                 return false;
             };
             let start = self.row_count();
             let count = paths.len();
-            self.inputs.borrow_mut().extend(paths.into_iter().map(|path| MergeInput {
-                path,
-                pages: String::new(),
-            }));
+            self.inputs
+                .borrow_mut()
+                .extend(paths.into_iter().map(|path| Row {
+                    reversed: false,
+                    path,
+                    pages: String::new(),
+                }));
             self.notify.row_added(start, count);
             true
         });
@@ -72,19 +93,23 @@ impl Draft {
         self.edit(|_| {
             let (from, to) = (from as usize, to as usize);
             let count = self.row_count();
-            if from >= count || to >= count || from.abs_diff(to) != 1 {
+            if from >= count || to >= count || from == to {
                 return false;
             }
-            self.inputs.borrow_mut().swap(from, to);
-            self.notify.row_changed(from);
-            self.notify.row_changed(to);
+            let mut rows = self.inputs.borrow_mut();
+            let item = rows.remove(from);
+            rows.insert(to, item);
+            drop(rows);
+            self.notify.reset();
             true
         });
     }
 
-    fn reorder(&self, apply: fn(&mut [MergeInput])) {
+    fn reorder(&self, apply: fn(&mut [Row])) {
         self.edit(|_| {
-            if self.row_count() < 2 { return false; }
+            if self.row_count() < 2 {
+                return false;
+            }
             apply(&mut self.inputs.borrow_mut());
             self.notify.reset();
             true
@@ -107,7 +132,9 @@ impl Draft {
         self.edit(|_| {
             let index = index as usize;
             let mut inputs = self.inputs.borrow_mut();
-            let Some(item) = inputs.get_mut(index) else { return false };
+            let Some(item) = inputs.get_mut(index) else {
+                return false;
+            };
             if item.pages == pages.as_str() {
                 return false;
             }
@@ -121,7 +148,9 @@ impl Draft {
 
     fn choose_output(&self) {
         self.edit(|state| {
-            let mut dialog = pdf_dialog().set_title("保存合并后的 PDF").set_file_name("合并结果.pdf");
+            let mut dialog = pdf_dialog()
+                .set_title("保存合并后的 PDF")
+                .set_file_name("合并结果.pdf");
             if let Some(output) = self.output.borrow().as_deref() {
                 if let Some(dir) = output.parent() {
                     dialog = dialog.set_directory(dir);
@@ -132,7 +161,9 @@ impl Draft {
             } else if let Some(dir) = self.inputs.borrow().first().and_then(|i| i.path.parent()) {
                 dialog = dialog.set_directory(dir);
             }
-            let Some(path) = dialog.save_file() else { return false };
+            let Some(path) = dialog.save_file() else {
+                return false;
+            };
             state.set_output_path(path.to_string_lossy().as_ref().into());
             self.output.replace(Some(path));
             true
@@ -140,17 +171,39 @@ impl Draft {
     }
 
     fn submit(&self) {
-        let Some(window) = self.window.upgrade() else { return };
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
         let state = window.global::<MergeState>();
         if state.get_running() || self.row_count() == 0 {
             return;
         }
-        let Some(output) = self.output.borrow().clone() else { return };
-        let inputs = self.inputs.borrow().clone();
+        let Some(output) = self.output.borrow().clone() else {
+            return;
+        };
+        let (inputs, reverse): (Vec<_>, Vec<_>) = self
+            .inputs
+            .borrow()
+            .iter()
+            .map(|r| {
+                (
+                    MergeInput {
+                        path: r.path.clone(),
+                        pages: r.pages.clone(),
+                    },
+                    r.reversed,
+                )
+            })
+            .unzip();
+        let collate = state.get_collate();
 
         clear_result(&state);
         state.set_running(true);
-        if let Err(err) = jobs::run(window.as_weak(), move || pdf::merge(&inputs, &output), finish) {
+        if let Err(err) = jobs::run(
+            window.as_weak(),
+            move || pdf::page_edit::mix(&inputs, &output, &reverse, collate),
+            finish,
+        ) {
             state.set_running(false);
             state.set_error(format!("无法启动合并任务：{err}").into());
         }
@@ -198,9 +251,34 @@ pub(crate) fn bind(window: &AppWindow) {
         let draft = draft.clone();
         move |from, to| draft.move_row(from, to)
     });
+    state.on_toggle_reverse({
+        let d = draft.clone();
+        move |i| {
+            d.edit(|_| {
+                let i = i as usize;
+                let mut inputs = d.inputs.borrow_mut();
+                let Some(row) = inputs.get_mut(i) else {
+                    return false;
+                };
+                row.reversed = !row.reversed;
+                drop(inputs);
+                d.notify.row_changed(i);
+                true
+            })
+        }
+    });
+    state.on_toggle_collate({
+        let d = draft.clone();
+        move || {
+            d.edit(|s| {
+                s.set_collate(!s.get_collate());
+                true
+            })
+        }
+    });
     state.on_reverse_files({
         let draft = draft.clone();
-        move || draft.reorder(<[MergeInput]>::reverse)
+        move || draft.reorder(<[Row]>::reverse)
     });
     state.on_sort_files({
         let draft = draft.clone();
@@ -227,14 +305,20 @@ mod tests {
 
     #[test]
     fn numeric_names_keep_their_page_ranges_and_ignore_parent_directories() {
-        let mut inputs: Vec<_> = [11, 1, 10, 9, 2, 8, 3, 7, 4, 6, 5].into_iter()
-            .map(|n| MergeInput {
+        let mut inputs: Vec<_> = [11, 1, 10, 9, 2, 8, 3, 7, 4, 6, 5]
+            .into_iter()
+            .map(|n| Row {
+                reversed: false,
                 path: PathBuf::from(format!("{}/{n}.pdf", 12 - n)),
                 pages: n.to_string(),
-            }).collect();
+            })
+            .collect();
         sort_by_file_name(&mut inputs);
         for (row, n) in inputs.iter().zip(1..=11) {
-            assert_eq!(row.path.file_name().unwrap().to_str().unwrap(), format!("{n}.pdf"));
+            assert_eq!(
+                row.path.file_name().unwrap().to_str().unwrap(),
+                format!("{n}.pdf")
+            );
             assert_eq!(row.pages, n.to_string());
         }
     }

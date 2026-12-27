@@ -1,0 +1,12 @@
+import { MarkView, MarkWorkspace, MarkOptions } from "../marks/workspace.slint";
+export global StampState {
+    in-out property <MarkOptions> options;
+    in property <MarkView> view;
+    callback action(string);
+}
+export component StampWorkspace inherits MarkWorkspace {
+    numbers: false;
+    options <=> StampState.options;
+    view: StampState.view;
+    action(id) => { StampState.action(id); }
+}

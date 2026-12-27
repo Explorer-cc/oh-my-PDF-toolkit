@@ -1,0 +1,18 @@
+import { ScanStudio, ScanView } from "../enhance/studio.slint";
+
+export global EnhanceState {
+    in property <ScanView> view;
+    in-out property <string> ranges;
+    callback command(string,int);
+    callback adjust(string,int);
+    callback region(float,float,float,float);
+}
+export component EnhanceWorkspace inherits ScanStudio {
+    feature: "enhance";
+    description: "叠加滤镜改善扫描件。结果另存为图片型 PDF，文字将无法搜索或复制。";
+    view: EnhanceState.view;
+    ranges <=> EnhanceState.ranges;
+    command(cmd,param) => { EnhanceState.command(cmd,param); }
+    adjust(id,v) => { EnhanceState.adjust(id,v); }
+    region(x1,y1,x2,y2) => { EnhanceState.region(x1,y1,x2,y2); }
+}

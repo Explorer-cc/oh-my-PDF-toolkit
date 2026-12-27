@@ -1167,6 +1167,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
 dependencies = [
  "log",
+ "memmap2",
  "slotmap",
  "tinyvec",
 ]
@@ -2976,16 +2977,21 @@ dependencies = [
  "base64",
  "embed-resource",
  "flate2",
+ "fontdb",
  "getrandom 0.4.4",
+ "i-slint-backend-testing",
  "image",
  "natord",
  "pdfium-render",
+ "png",
  "rfd",
+ "roxmltree",
  "same-file",
  "serde_json",
  "slint",
  "slint-build",
  "tempfile",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -3920,6 +3926,7 @@ dependencies = [
  "const-field-offset",
  "i-slint-backend-linuxkms",
  "i-slint-backend-selector",
+ "i-slint-backend-winit",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",

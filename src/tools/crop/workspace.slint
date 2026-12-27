@@ -1,0 +1,18 @@
+import { ScanStudio, ScanView } from "../enhance/studio.slint";
+
+export global CropState {
+    in property <ScanView> view;
+    in-out property <string> ranges;
+    callback command(string,int);
+    callback adjust(string,int);
+    callback region(float,float,float,float);
+}
+export component CropWorkspace inherits ScanStudio {
+    feature: "crop";
+    description: "可在原页上拖出保留区域，或按毫米指定四边内缩。矢量裁剪仍保留框外数据，不能用于脱敏。";
+    view: CropState.view;
+    ranges <=> CropState.ranges;
+    command(cmd,param) => { CropState.command(cmd,param); }
+    adjust(id,v) => { CropState.adjust(id,v); }
+    region(x1,y1,x2,y2) => { CropState.region(x1,y1,x2,y2); }
+}

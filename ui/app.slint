@@ -1,4 +1,42 @@
-import { AboutSlint, Button } from "std-widgets.slint";
+export { MarkOptions, MarkView } from "../src/tools/marks/workspace.slint";
+import { StampWorkspace } from "../src/tools/stamp/workspace.slint";
+export { StampState } from "../src/tools/stamp/workspace.slint";
+import { NumberingWorkspace } from "../src/tools/numbering/workspace.slint";
+export { NumberingState } from "../src/tools/numbering/workspace.slint";
+import { PicturesWorkspace } from "../src/tools/pictures/workspace.slint";
+export { PicturesState, PictureRow } from "../src/tools/pictures/workspace.slint";
+import { TextWorkspace } from "../src/tools/text/workspace.slint";
+export { TextState } from "../src/tools/text/workspace.slint";
+export { ScanControl, ScanView } from "../src/tools/enhance/studio.slint";
+import { RedactWorkspace } from "../src/tools/redact/workspace.slint";
+export { RedactState } from "../src/tools/redact/workspace.slint";
+import { CropWorkspace } from "../src/tools/crop/workspace.slint";
+export { CropState } from "../src/tools/crop/workspace.slint";
+import { SimulateWorkspace } from "../src/tools/simulate/workspace.slint";
+export { SimulateState } from "../src/tools/simulate/workspace.slint";
+import { EnhanceWorkspace } from "../src/tools/enhance/workspace.slint";
+export { EnhanceState } from "../src/tools/enhance/workspace.slint";
+import { DeskewWorkspace } from "../src/tools/deskew/workspace.slint";
+export { DeskewState } from "../src/tools/deskew/workspace.slint";
+import { CompressWorkspace } from "../src/tools/compress/workspace.slint";
+export { CompressState } from "../src/tools/compress/workspace.slint";
+import { MetadataWorkspace } from "../src/tools/metadata/workspace.slint";
+export { MetadataState } from "../src/tools/metadata/workspace.slint";
+import { BookmarksWorkspace } from "../src/tools/bookmarks/workspace.slint";
+export { BookmarksState, BookmarkRow } from "../src/tools/bookmarks/workspace.slint";
+import { BookmarkSplitWorkspace } from "../src/tools/bookmark_split/workspace.slint";
+export { BookmarkSplitState, ChapterRow } from "../src/tools/bookmark_split/workspace.slint";
+export { ExportThumb } from "../src/tools/export_images/workspace.slint";
+export { PageTile } from "../src/tools/page_tools/editor.slint";
+import { RotateWorkspace } from "../src/tools/rotate/workspace.slint";
+export { RotateState } from "../src/tools/rotate/workspace.slint";
+import { DeleteWorkspace } from "../src/tools/delete/workspace.slint";
+export { DeleteState } from "../src/tools/delete/workspace.slint";
+import { InsertWorkspace } from "../src/tools/insert/workspace.slint";
+export { InsertState } from "../src/tools/insert/workspace.slint";
+import { AboutDialog } from "about-dialog.slint";
+import { ToolSidebar, ToolGroup, ToolCard } from "tool-sidebar.slint";
+export { ToolGroup, ToolCard } from "tool-sidebar.slint";
 import { MergeWorkspace } from "../src/tools/merge/workspace.slint";
 export { MergeState, MergeRow } from "../src/tools/merge/workspace.slint";
 import { SplitWorkspace } from "../src/tools/split/workspace.slint";
@@ -18,16 +56,34 @@ import { OutlineWorkspace } from "../src/tools/outline/workspace.slint";
 export { OutlineState } from "../src/tools/outline/workspace.slint";
 import { FlattenWorkspace } from "../src/tools/flatten/workspace.slint";
 export { FlattenState } from "../src/tools/flatten/workspace.slint";
+import { WatermarkWorkspace } from "../src/tools/watermark/workspace.slint";
+export { WatermarkState, WatermarkRow } from "../src/tools/watermark/workspace.slint";
 export { PdfBatchStatus } from "../src/tools/pdf_batch/workspace.slint";
 export { SplitState } from "../src/tools/split/workspace.slint";
 export { ExtractState, RulePreview } from "../src/tools/extract/workspace.slint";
 export { ReorderState } from "../src/tools/reorder/workspace.slint";
 export { ImposeState } from "../src/tools/impose/workspace.slint";
 export { BlankState, BlankThumb } from "../src/tools/blank/workspace.slint";
-export { ImagesPdfState, ImagesPdfRow } from "../src/tools/images_pdf/workspace.slint";
+export { ImagesPdfState } from "../src/tools/images_pdf/workspace.slint";
 export { ExportImagesState } from "../src/tools/export_images/workspace.slint";
 
 export global Glyphs {
+    out property <image> stamp: @image-url("icons/stamp.svg");
+    out property <image> numbering: @image-url("icons/numbering.svg");
+    out property <image> pictures: @image-url("icons/pictures.svg");
+    out property <image> text: @image-url("icons/text.svg");
+    out property <image> redact: @image-url("icons/redact.svg");
+    out property <image> crop: @image-url("icons/crop.svg");
+    out property <image> simulate: @image-url("icons/simulate.svg");
+    out property <image> enhance: @image-url("icons/enhance.svg");
+    out property <image> deskew: @image-url("icons/deskew.svg");
+    out property <image> compress: @image-url("icons/compress.svg");
+    out property <image> metadata: @image-url("icons/metadata.svg");
+    out property <image> bookmarks: @image-url("icons/bookmarks.svg");
+    out property <image> bookmark-split: @image-url("icons/bookmark_split.svg");
+    out property <image> rotate: @image-url("icons/rotate.svg");
+    out property <image> delete: @image-url("icons/delete.svg");
+    out property <image> insert: @image-url("icons/insert.svg");
     out property <image> merge: @image-url("icons/merge.svg");
     out property <image> split: @image-url("icons/split.svg");
     out property <image> extract: @image-url("icons/extract.svg");
@@ -41,26 +97,7 @@ export global Glyphs {
     out property <image> width: @image-url("icons/width.svg");
     out property <image> outline: @image-url("icons/outline.svg");
     out property <image> flatten: @image-url("icons/flatten.svg");
-}
-export struct ToolCard { key: string, title: string, icon: image }
-
-component ToolTile inherits Rectangle {
-    in property <ToolCard> card;
-    in property <bool> selected;
-    callback activate();
-    min-height: 34px; preferred-height: 50px; max-height: 50px;
-    vertical-stretch: 1;
-    border-radius: 10px;
-    background: selected ? #d8ebe4 : input.has-hover ? #e6ece7 : transparent;
-    accessible-role: button;
-    accessible-label: card.title;
-    accessible-action-default => { root.activate(); }
-    HorizontalLayout {
-        padding-left: 14px; padding-right: 12px; spacing: 10px;
-        Image { source: root.card.icon; width: 22px; image-fit: contain; }
-        Text { text: root.card.title; color: #183f3b; font-weight: 600; font-size: 15px; vertical-alignment: center; }
-    }
-    input := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    out property <image> watermark: @image-url("icons/watermark.svg");
 }
 
 export component AppWindow inherits Window {
@@ -70,32 +107,29 @@ export component AppWindow inherits Window {
     min-width: 850px; min-height: 650px;
     preferred-width: 1024px; preferred-height: 720px;
     background: #f7f6f2;
-    in property <[ToolCard]> tools;
+    in property <string> app-version;
+    in property <[ToolGroup]> groups;
+    in-out property <string> open-group;
+    in-out property <string> tool-query;
+    pure callback find-tools(string) -> [ToolCard];
     in-out property <ToolCard> active-tool;
     private property <bool> showing-about: false;
 
-    MenuBar {
-        Menu { title: "帮助"; MenuItem { title: "关于 " + root.product-name; activated => { root.showing-about = true; } } }
-    }
     HorizontalLayout {
-        Rectangle {
-            width: 184px; background: #edf1eb;
-            VerticalLayout {
-                padding-left: 12px; padding-right: 12px; padding-top: 14px; padding-bottom: 8px; spacing: 4px;
-                Text { text: root.product-name; height: 26px; color: #126d68; font-size: 17px; font-weight: 700; }
-                HorizontalLayout {
-                    height: 38px; spacing: 10px;
-                    Image { source: @image-url("icons/logo.svg"); width: 32px; image-fit: contain; }
-                    Text { text: "文档工作台"; color: #192e31; font-size: 23px; font-weight: 700; vertical-alignment: center; }
-                }
-                Rectangle { min-height: 6px; preferred-height: 18px; max-height: 18px; }
-                Text { text: "工作区"; height: 24px; color: #546860; font-size: 13px; }
-                for card in root.tools: ToolTile {
-                    card: card;
-                    selected: root.active-tool.key == card.key;
-                    activate => { root.active-tool = card; root.showing-about = false; }
-                }
-                Rectangle { vertical-stretch: 1; }
+        ToolSidebar {
+            product-name: root.product-name;
+            app-version: root.app-version;
+            show-about => { root.showing-about = true; }
+            groups: root.groups;
+            current: root.active-tool;
+            open-group <=> root.open-group;
+            query <=> root.tool-query;
+            matches: root.find-tools(root.tool-query);
+            select-tool(card) => {
+                root.active-tool = card;
+                root.open-group = card.group-key;
+                root.tool-query = "";
+                root.showing-about = false;
             }
         }
         Rectangle {
@@ -113,28 +147,28 @@ export component AppWindow inherits Window {
             if root.active-tool.key == "width": WidthWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "outline": OutlineWorkspace { title: root.active-tool.title; }
             if root.active-tool.key == "flatten": FlattenWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "watermark": WatermarkWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "insert": InsertWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "delete": DeleteWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "rotate": RotateWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "bookmark_split": BookmarkSplitWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "bookmarks": BookmarksWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "metadata": MetadataWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "compress": CompressWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "deskew": DeskewWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "enhance": EnhanceWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "simulate": SimulateWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "crop": CropWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "redact": RedactWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "text": TextWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "pictures": PicturesWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "numbering": NumberingWorkspace { title: root.active-tool.title; }
+            if root.active-tool.key == "stamp": StampWorkspace { title: root.active-tool.title; }
         }
     }
-    if root.showing-about: Rectangle {
-        background: #17322d60;
-        TouchArea { clicked => { root.showing-about = false; } }
-        Rectangle {
-            width: 368px; height: 300px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            border-radius: 16px; background: #ffffff;
-            VerticalLayout {
-                padding: 20px; spacing: 10px;
-                HorizontalLayout {
-                    spacing: 12px;
-                    Image { source: @image-url("icons/logo.svg"); width: 32px; height: 32px; image-fit: contain; }
-                    Text { text: "关于 " + root.product-name; color: #192e31; font-size: 20px; font-weight: 700; vertical-alignment: center; }
-                }
-                AboutSlint { }
-                Text {
-                    text: "本工具和 Ghostscript 采用 GNU AGPL v3。\n可按许可修改和再分发，不提供担保。详见 LICENSE。";
-                    color: #465c54; font-size: 13px; horizontal-alignment: center;
-                }
-                Button { text: "关闭"; clicked => { root.showing-about = false; } }
-            }
-        }
+    if root.showing-about: AboutDialog {
+        product-name: root.product-name;
+        app-version: root.app-version;
+        dismiss => { root.showing-about = false; }
     }
 }

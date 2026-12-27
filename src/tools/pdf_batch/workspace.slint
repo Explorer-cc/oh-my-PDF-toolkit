@@ -1,4 +1,4 @@
-import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { LineEdit, ListView, TextEdit, CheckBox, SpinBox } from "std-widgets.slint";
 import { Action, EmptyFileList, FileRowAction } from "../../../ui/file-list-actions.slint";
 import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
 
@@ -18,6 +18,9 @@ export component PdfBatchWorkspace inherits Rectangle {
     in property <[string]> files;
     in property <string> directory;
     in property <bool> can-start;
+    in property <bool> allow-raster;
+    in-out property <bool> raster;
+    in-out property <int> dpi;
     callback add-files();
     callback remove-file(int);
     callback clear-files();
@@ -36,8 +39,14 @@ export component PdfBatchWorkspace inherits Rectangle {
                 wrap: word-wrap; color: #52655f; font-size: 14px;
             }
         }
+        if root.allow-raster: HorizontalLayout {
+            height: 36px; spacing: 9px;
+            CheckBox { text: "整页图片化"; checked <=> root.raster; enabled: !root.status.running; }
+            if root.raster: SpinBox { minimum: 36; maximum: 600; value <=> root.dpi; enabled: !root.status.running; accessible-label: "图片化 DPI"; }
+            Text { text: root.raster ? "DPI · 输出只有图片，文字将无法选择或搜索。" : "标准模式保留正文和矢量图形。"; color: root.raster ? #94521d : #52655f; vertical-alignment: center; horizontal-stretch: 1; font-size: 13px; wrap: word-wrap; }
+        }
         Rectangle {
-            vertical-stretch: 1; min-height: 165px;
+            vertical-stretch: 1; min-height: 144px;
             border-radius: 12px; border-width: 1px; border-color: #d7ded6; background: #fefefc;
             VerticalLayout {
                 padding: 14px; spacing: 8px;
@@ -115,7 +124,7 @@ export component PdfBatchWorkspace inherits Rectangle {
             }
         }
         if root.status.details != "": TextEdit {
-            height: 104px; text: root.status.details; read-only: true; wrap: char-wrap; font-size: 13px;
+            height: root.height < 665px ? 68px : 104px; text: root.status.details; read-only: true; wrap: char-wrap; font-size: 13px;
             accessible-label: root.operation + "结果与保存路径";
         }
     }

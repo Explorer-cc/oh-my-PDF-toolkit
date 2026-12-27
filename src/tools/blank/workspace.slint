@@ -1,7 +1,7 @@
-import { Button, ComboBox, LineEdit, SpinBox, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, SpinBox, TextEdit } from "std-widgets.slint";
 import { WorkspaceLayout } from "../../../ui/workspace-layout.slint";
 
-export struct BlankThumb { number: int, bitmap: image }
+export struct BlankThumb { number: int, bitmap: image, checked: bool }
 
 export global BlankState {
     in property <string> source;
@@ -21,6 +21,14 @@ export global BlankState {
     callback invalidate();
     callback choose-source();
     callback choose-destination();
+    in-out property <string> ratio: "99";
+    in-out property <int> ignore;
+    in-out property <bool> denoise;
+    in-out property <bool> protect;
+    in property <image> zoomed;
+    in property <int> zoom-number;
+    callback mark(int);
+    callback zoom(int);
     callback submit();
 }
 
@@ -45,17 +53,32 @@ export component BlankWorkspace inherits Rectangle {
                 accessible-label: "白色阈值"; enabled: !BlankState.running;
                 edited(n) => { BlankState.threshold = n; BlankState.invalidate(); }
             }
+            Text { text: "白色占比 ≥"; color: #203d38; vertical-alignment: center; }
+            LineEdit { width: 69px; text <=> BlankState.ratio; enabled: !BlankState.running; accessible-label: "白色占比百分数"; edited(_) => { BlankState.invalidate(); } }
+            Text { text: "%"; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
             Button { text: "预览空白页"; enabled: !BlankState.running && BlankState.source != ""; clicked => { BlankState.preview(); } }
         }
-        Text { text: "RGB 三个通道均达到阈值的像素算作白色。白色面积达到 99% 即移除该页。调低阈值可能移除更多页面，包括有淡笔迹或少量文字的页面。"; wrap: word-wrap; color: #546860; font-size: 13px; }
+        HorizontalLayout {
+            spacing: 6px; height: 33px;
+            Text { text: "忽略上下各"; color: #203d38; vertical-alignment: center; }
+            SpinBox { width: 92px; minimum: 0; maximum: 45; value: BlankState.ignore; accessible-label: "上下各忽略百分比"; enabled: !BlankState.running; edited(v) => { BlankState.ignore=v; BlankState.invalidate(); } }
+            Text { text: "%"; vertical-alignment: center; }
+            CheckBox { text: "去噪"; checked <=> BlankState.denoise; enabled: !BlankState.running; toggled => { BlankState.invalidate(); } }
+            CheckBox { text: "保护有文字层的页面"; checked <=> BlankState.protect; enabled: !BlankState.running; toggled => { BlankState.invalidate(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Text { text: "少量笔迹或页码也可能达标。调整参数会保留人工选择，请放大核对。"; wrap: word-wrap; color: #546860; font-size: 13px; }
         Rectangle {
-            min-height: 238px; vertical-stretch: 1; border-radius: 12px; background: #e6efe8;
+            min-height: 210px; vertical-stretch: 1; border-radius: 12px; background: #e6efe8;
             VerticalLayout {
                 padding: 10px; spacing: 4px;
                 HorizontalLayout {
                     spacing: 6px;
                     Text { text: "移除预览"; horizontal-stretch: 1; vertical-alignment: center; color: #204c45; font-weight: 600; font-size: 16px; }
+                    Button { width: 60px; text: "全选"; enabled: !BlankState.running && BlankState.thumbnails.length > 0; clicked => { BlankState.mark(0); } }
+                    Button { width: 60px; text: "反选"; enabled: !BlankState.running && BlankState.thumbnails.length > 0; clicked => { BlankState.mark(-1); } }
+                    Button { width: 60px; text: "全不选"; enabled: !BlankState.running && BlankState.thumbnails.length > 0; clicked => { BlankState.mark(-2); } }
                     ComboBox {
                         model: ["每屏 8 页", "每屏 12 页"]; current-index: BlankState.page-size == 8 ? 0 : 1;
                         accessible-label: "每屏缩略图数"; enabled: !BlankState.running;
@@ -73,12 +96,21 @@ export component BlankWorkspace inherits Rectangle {
                         x: (i - 4 * Math.floor(i / 4)) * self.width; y: Math.floor(i / 4) * self.height;
                         Image {
                             x: (parent.width - self.width) / 2; y: 2px;
-                            width: min(parent.width - 8px, 125px); height: min(parent.height - 22px, 130px);
+                            width: min(parent.width - 8px, 125px); height: min(parent.height - 28px, 130px);
                             source: thumb.bitmap; image-fit: contain;
                         }
-                        Text {
-                            y: min(parent.height - 22px, 130px) + 2px; width: parent.width; height: 18px;
-                            text: "原第 " + thumb.number + " 页"; horizontal-alignment: center; color: #203d38; font-size: 12px;
+                        TouchArea {
+                            enabled: !BlankState.running;
+                            accessible-role: button;
+                            accessible-label: "放大第 " + thumb.number + " 页";
+                            accessible-enabled: self.enabled;
+                            accessible-action-default => { if self.enabled { BlankState.zoom(thumb.number); } }
+                            clicked => { BlankState.zoom(thumb.number); }
+                        }
+                        CheckBox {
+                            y: parent.height - 24px; height: 24px; x: (parent.width - self.width) / 2;
+                            text: "原第 " + thumb.number + " 页"; checked: thumb.checked; enabled: !BlankState.running;
+                            toggled => { BlankState.mark(thumb.number); }
                         }
                     }
                     if BlankState.thumbnails.length == 0: Text {
@@ -102,5 +134,13 @@ export component BlankWorkspace inherits Rectangle {
             Text { text: BlankState.failed ? "操作失败" : "操作结果"; color: BlankState.failed ? #92392d : #126d68; font-weight: 600; vertical-alignment: center; }
             TextEdit { min-width: 0px; horizontal-stretch: 1; height: 42px; text: BlankState.message; read-only: true; wrap: char-wrap; accessible-label: "操作详情"; }
         }
+    }
+    if BlankState.zoomed.width > 0: Rectangle {
+        background: #17322de0;
+        TouchArea { clicked => { BlankState.zoom(0); } }
+        Image { x: 12px; y: 46px; width: parent.width - 24px; height: parent.height - 56px; image-fit: contain; source: BlankState.zoomed; }
+        Text { x: 16px; y: 13px; text: "原第 " + BlankState.zoom-number + " 页"; color: white; }
+        Button { x: parent.width - 213px; width: 116px; y: 8px; text: "切换勾选"; clicked => { BlankState.mark(BlankState.zoom-number); BlankState.zoom(0); } }
+        Button { x: parent.width - 88px; width: 76px; y: 8px; text: "关闭"; clicked => { BlankState.zoom(0); } }
     }
 }
