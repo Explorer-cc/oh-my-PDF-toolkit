@@ -43,10 +43,8 @@ fn structural(dir: &Path, mode: Mode, q: u8) -> Result<()> {
 
 /// Rebuild each page from a JPEG stream on disk. No whole-document bitmap or
 /// base64 JPEG array is retained between pages or between quality trials.
-fn raster(source: &Pdf, dpi: u32, q: u8) -> Result<()> {
+fn raster(source: &Pdf, document: &Document, dpi: u32, q: u8) -> Result<()> {
     let dir = source.dir.path();
-    let src = dir.join("source.pdf");
-    let document = Document::open(&src)?;
     let mut json = json!({"qpdf":[{"jsonversion":2,"pdfversion":"1.7"},{
         "trailer":{"value":{"/Root":"1 0 R","/Size":3+3*document.len()}},
         "obj:1 0 R":{"value":{"/Type":"/Catalog","/Pages":"2 0 R"}}
@@ -121,12 +119,25 @@ pub(crate) fn compress(input: &Path, output: &Path, o: Options) -> Result<String
     }
     let trial = dir.join("trial.pdf");
     let best = dir.join("best.pdf");
+    let raster_doc = if o.mode == Mode::Raster {
+        let doc = Document::open(&src)?;
+        let limit = doc.large_dpi_limit()?;
+        if limit < 36 {
+            return Err("页面过大，最低 36 DPI 仍超出图片化限制。".into());
+        }
+        if o.dpi > limit {
+            return Err(format!("此文件图片化最高支持 {limit} DPI，请降低分辨率。"));
+        }
+        Some(doc)
+    } else {
+        None
+    };
     let mut chosen: Option<(u64, u32, u8)> = None;
     // Compare sizes for every trial, never assume image recompression is
     // monotonic and never use the previous trial as input.
     let mut test = |dpi: u32, q: u8| -> Result<bool> {
-        if o.mode == Mode::Raster {
-            raster(&source, dpi, q)?
+        if let Some(doc) = &raster_doc {
+            raster(&source, doc, dpi, q)?
         } else {
             structural(dir, o.mode, q)?
         }

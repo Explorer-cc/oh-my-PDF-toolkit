@@ -192,7 +192,13 @@ impl Book {
         tiles
     }
 
-    pub fn save(&self, doc: &Document, source: &Path, output: &Path) -> Result<(), String> {
+    pub fn save(
+        &self,
+        doc: &Document,
+        source: &Path,
+        stamp: pdf::SourceStamp,
+        output: &Path,
+    ) -> Result<(), String> {
         let mut plan = Vec::with_capacity(self.count());
         for i in 0..self.count() {
             let sheet = self.sheet(doc, i)?;
@@ -205,6 +211,6 @@ impl Book {
                 tiles: self.tiles(&sheet),
             });
         }
-        sheets::save(source, output, &plan)
+        sheets::save(source, stamp, output, &plan)
     }
 }

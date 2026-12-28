@@ -70,6 +70,44 @@ fn blank(t: &Harness, source: &Path) {
     t.click("按预览另存");
     assert!(!s.get_failed(), "{}", s.get_message());
     assert_eq!(page_count(&output).unwrap(), 2);
+
+    let text = t.path("少量文字.pdf");
+    fixture::pdf(
+        &text,
+        &[
+            (100, 100, "BT /F1 9 Tf 48 48 Td (1) Tj ET"),
+            (100, 100, ""),
+            (100, 100, "0 0 100 100 re f"),
+        ],
+    );
+    t.file(&text);
+    t.click("选择文件");
+    t.click("保护有文字层的页面");
+    assert!(!s.get_protect());
+    t.click("预览空白页");
+    assert_eq!(s.get_thumbnails().row_count(), 2);
+    t.click("全选");
+    t.click("保护有文字层的页面");
+    assert!(!s.get_can_save());
+    t.click("预览空白页");
+    assert!(
+        s.get_preview_summary()
+            .contains("文字保护已排除此前勾选的 1 页")
+    );
+    assert_eq!(s.get_thumbnails().row_count(), 1);
+    assert_eq!(s.get_thumbnails().row_data(0).unwrap().number, 2);
+    t.click("全选");
+    let protected = t.path("文字保留.pdf");
+    t.file(&protected);
+    t.click("选择位置");
+    t.click("按预览另存");
+    let doc = Document::open(&protected).unwrap();
+    assert_eq!(doc.len(), 2);
+    assert_eq!(doc.page(0).unwrap().text().unwrap().all().trim(), "1");
+    t.click("保护有文字层的页面");
+    t.click("预览空白页");
+    assert_eq!(s.get_thumbnails().row_count(), 2);
+    assert!(s.get_thumbnails().iter().all(|row| row.checked));
 }
 
 fn export_images(t: &Harness, source: &Path) {

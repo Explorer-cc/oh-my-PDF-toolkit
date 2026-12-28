@@ -67,6 +67,14 @@ fn pixels(mm: f64, dpi: u32) -> f64 {
     mm * dpi as f64 / 25.4
 }
 
+fn fits_canvas([w, h]: [f64; 2]) -> bool {
+    w.round().max(1.) * h.round().max(1.) <= 64_000_000.
+}
+
+pub(crate) fn paper_dpi_limit(paper: [f64; 2]) -> u32 {
+    crate::pdf::render::max_dpi(|dpi| fits_canvas(paper.map(|mm| pixels(mm, dpi))))
+}
+
 pub(crate) fn render(
     path: &Path,
     angle: i32,
@@ -84,6 +92,26 @@ pub(crate) fn render(
         .paper
         .map(|size| size.map(|n| pixels(n, dpi)))
         .unwrap_or([w + left + right, h + top + bottom]);
+    // A downscaled thumbnail must not approve an unexportable full canvas.
+    // With no paper or margins the original bitmap is reused directly.
+    if (layout.paper.is_some() || layout.margin != [0.; 4]) && !fits_canvas([pw, ph]) {
+        let max = if let Some(paper) = layout.paper {
+            paper_dpi_limit(paper)
+        } else {
+            let [t, r, b, l] = layout.margin;
+            crate::pdf::render::max_dpi(|d| {
+                fits_canvas([
+                    w + pixels(l, d) + pixels(r, d),
+                    h + pixels(t, d) + pixels(b, d),
+                ])
+            })
+        };
+        return Err(if max == 0 {
+            "图片加边距后超过 6400 万像素，请减小图片或边距。".into()
+        } else {
+            format!("输出超过 6400 万像素，当前尺寸最高支持 {max} DPI。")
+        });
+    }
     let (cw, ch) = (pw - left - right, ph - top - bottom);
     if !(cw >= 1. && ch >= 1.) {
         return Err("纸张太小或边距过大，请检查纸张尺寸和 DPI".into());
@@ -106,9 +134,6 @@ pub(crate) fn render(
     );
     if layout.paper.is_none() && layout.margin == [0.; 4] && scale == 1. {
         return Ok((rgb, ptw, pth));
-    }
-    if u64::from(ow) * u64::from(oh) > 64_000_000 {
-        return Err("输出超过 6400 万像素，请降低 DPI 或缩小纸张".into());
     }
     // Clip in source coordinates before resizing. A panoramic image filling a
     // portrait page must not allocate a bitmap several screens wide.

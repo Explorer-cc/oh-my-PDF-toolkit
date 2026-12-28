@@ -68,7 +68,7 @@ export component BlankWorkspace inherits Rectangle {
             CheckBox { text: "保护有文字层的页面"; checked <=> BlankState.protect; enabled: !BlankState.running; toggled => { BlankState.invalidate(); } }
             Rectangle { horizontal-stretch: 1; }
         }
-        Text { text: "少量笔迹或页码也可能达标。调整参数会保留人工选择，请放大核对。"; wrap: word-wrap; color: #546860; font-size: 13px; }
+        Text { text: "少量笔迹或页码也可能达标。调整参数保留手动选择，文字保护优先。"; wrap: word-wrap; color: #546860; font-size: 13px; }
         Rectangle {
             min-height: 210px; vertical-stretch: 1; border-radius: 12px; background: #e6efe8;
             VerticalLayout {

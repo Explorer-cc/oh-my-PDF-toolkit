@@ -25,6 +25,7 @@ fn sidebar_resizes_without_losing_workspace_or_search() {
     platform::set_platform(Box::new(LocalScreen(screen.clone()))).unwrap();
     let ui = AppWindow::new().unwrap();
     install(&ui);
+    assert_eq!(ui.get_app_version(), env!("CARGO_PKG_VERSION"));
     ui.show().unwrap();
     let window = ui.window();
     let draw = |name: &str| {
@@ -113,6 +114,11 @@ fn sidebar_resizes_without_losing_workspace_or_search() {
     drag(260., 40.);
     assert_eq!(ui.get_sidebar_width(), 168.);
     draw("minimum");
+    click(75., 696.);
+    draw("about");
+    key(Key::Escape);
+    draw("");
+    assert_eq!(ui.get_sidebar_width(), 168.);
     drag(168., 510.);
     assert_eq!(ui.get_sidebar_width(), 320.);
     draw("maximum");
@@ -181,10 +187,25 @@ fn installed_workspaces_render_at_both_window_sizes() {
     let password = ui.global::<crate::PasswordState>();
     let numbering = ui.global::<crate::NumberingState>();
     let dimensions = ui.global::<crate::WidthState>();
+    let images = ui.global::<crate::ImagesPdfState>();
+    let compress = ui.global::<crate::CompressState>();
     for (width, height) in [(850, 650), (1024, 720)] {
         screen.set_size(PhysicalSize::new(width, height));
         let mut buf = vec![slint::Rgb8Pixel::default(); (width * height) as usize];
-        if width == 1024 {
+        if width == 850 {
+            // Exercise both resolution warnings in the narrowest workspace.
+            images.set_paper(1);
+            images.set_dpi(1200);
+            assert_eq!(images.get_dpi_limit(), 813);
+            compress.set_mode(2);
+            compress.set_dpi_limit(875);
+            compress.set_dpi(1200);
+        } else {
+            images.set_paper(0);
+            images.set_dpi(96);
+            compress.set_mode(1);
+            compress.set_dpi(150);
+            compress.set_dpi_limit(-1);
             password.set_mode(2);
             dimensions.set_mode(6);
             dimensions.set_height_mm("345".into());

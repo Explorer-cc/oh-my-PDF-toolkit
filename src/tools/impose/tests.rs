@@ -75,7 +75,7 @@ fn saving_fifteen_pages_writes_two_complete_rectangular_sheets() {
     {
         let doc = Document::open(&path).unwrap();
         grid(&doc, 4, 3, false, "")
-            .save(&doc, &path, &saved)
+            .save(&doc, &path, SourceStamp::read(&path).unwrap(), &saved)
             .unwrap();
     }
     let doc = Document::open(&saved).unwrap();
@@ -169,7 +169,7 @@ fn rotated_and_landscape_pages_keep_their_proportions_on_both_papers() {
             shade(&image.get_pixel(x, y).0, page);
         }
         grid(&doc, 2, 1, true, "")
-            .save(&doc, &path, &fixed)
+            .save(&doc, &path, SourceStamp::read(&path).unwrap(), &fixed)
             .unwrap();
     }
     let out = Document::open(&fixed).unwrap();
@@ -212,7 +212,10 @@ fn oversized_physical_canvas_can_be_previewed_but_does_not_replace_output() {
             .unwrap_err()
             .contains("过大")
     );
-    assert!(book.save(&doc, &path, &output).is_err());
+    assert!(
+        book.save(&doc, &path, SourceStamp::read(&path).unwrap(), &output)
+            .is_err()
+    );
     assert_eq!(fs::read(output).unwrap(), b"previous");
 }
 
@@ -240,7 +243,8 @@ fn gaps_and_searchable_text_survive_vector_imposition() {
         let x = idx % 544;
         !(200..344).contains(&x) || p.0 == [255, 255, 255]
     }));
-    book.save(&doc, &src, &out).unwrap();
+    book.save(&doc, &src, SourceStamp::read(&src).unwrap(), &out)
+        .unwrap();
     let result = Document::open(&out).unwrap();
     assert_eq!(result.len(), 1);
     assert_eq!(result.size(0).unwrap(), (272., 100.));

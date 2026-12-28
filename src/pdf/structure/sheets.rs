@@ -166,8 +166,14 @@ fn build(doc: &mut Pdf, index: usize, files: &HashMap<String, PathBuf>) -> Resul
     Ok(Form { id, bbox, rotation })
 }
 
-pub(crate) fn save(source: &Path, destination: &Path, sheets: &[Sheet]) -> Result<()> {
+pub(crate) fn save(
+    source: &Path,
+    stamp: crate::pdf::SourceStamp,
+    destination: &Path,
+    sheets: &[Sheet],
+) -> Result<()> {
     let mut doc = Pdf::edit(source)?;
+    stamp.check(source)?;
     // Form XObjects cannot reference live page annotations. Paint visible
     // appearances before extracting the original page content streams.
     let annotations = doc.data["pages"].as_array().is_some_and(|pages| {
@@ -231,5 +237,7 @@ pub(crate) fn save(source: &Path, destination: &Path, sheets: &[Sheet]) -> Resul
         }
     }
     doc.set(&catalog, catalog_data);
-    doc.write(destination)
+    let result = doc.modified()?;
+    stamp.check(source)?;
+    super::publish(&result, destination)
 }

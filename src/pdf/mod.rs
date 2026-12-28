@@ -1,3 +1,5 @@
+#[cfg(embedded_engines)]
+mod embedded;
 pub(crate) mod extract_rule;
 #[cfg(test)]
 pub(crate) mod fixture;
@@ -15,10 +17,10 @@ pub(crate) mod watermark;
 pub(crate) mod width;
 
 use std::borrow::Cow;
-use std::env;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
 
 use same_file::Handle;
 use tempfile::NamedTempFile;
@@ -30,8 +32,42 @@ pub struct MergeInput {
     pub pages: String,
 }
 
-fn application_dir() -> Result<PathBuf, String> {
-    let exe = env::current_exe().map_err(|e| format!("找不到程序位置：{e}"))?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SourceStamp {
+    len: u64,
+    modified: SystemTime,
+    created: Option<SystemTime>,
+}
+
+impl SourceStamp {
+    pub(crate) fn read(input: &Path) -> Result<Self, String> {
+        let metadata = input
+            .metadata()
+            .map_err(|e| format!("无法读取源文件信息：{e}"))?;
+        Ok(Self {
+            len: metadata.len(),
+            modified: metadata
+                .modified()
+                .map_err(|e| format!("无法读取修改时间：{e}"))?,
+            created: metadata.created().ok(),
+        })
+    }
+
+    pub(crate) fn check(&self, input: &Path) -> Result<(), String> {
+        match Self::read(input) {
+            Ok(current) if current == *self => Ok(()),
+            Ok(_) => Err("源文件已更改，请重新预览。".into()),
+            Err(e) => Err(format!("{e}，请重新预览。")),
+        }
+    }
+}
+
+#[cfg(embedded_engines)]
+use embedded::engine_dir;
+
+#[cfg(not(embedded_engines))]
+fn engine_dir(folder: &str) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("找不到程序位置：{e}"))?;
     let dir = exe.parent().ok_or("找不到程序目录")?;
     // Cargo puts its test executables in <profile>/deps, one level below the app.
     #[cfg(test)]
@@ -40,7 +76,7 @@ fn application_dir() -> Result<PathBuf, String> {
     } else {
         dir
     };
-    Ok(dir.to_owned())
+    Ok(dir.join(folder))
 }
 
 fn qpdf_command() -> Result<Command, String> {
@@ -49,7 +85,7 @@ fn qpdf_command() -> Result<Command, String> {
 }
 
 fn bundled_command(folder: &str, binary: &str) -> Result<Command, String> {
-    let command = Command::new(application_dir()?.join(folder).join("bin").join(binary));
+    let command = Command::new(engine_dir(folder)?.join("bin").join(binary));
     #[cfg(windows)]
     let command = {
         use std::os::windows::process::CommandExt;
@@ -165,18 +201,43 @@ pub(crate) fn protect_output<'a>(
     Ok(())
 }
 
-/// 只在合并成功时替换输出文件。返回的字符串是 qpdf 的警告。
+/// Internal callers may supply an existing private staging file.
 pub fn merge(inputs: &[MergeInput], output: &Path) -> Result<Option<String>, String> {
-    merge_ordered(inputs, output, false, &[], false)
+    let (temp, warning) = stage_merge(inputs, output, false, &[])?;
+    temp.persist(output)
+        .map_err(|e| format!("无法保存 {}：{}", output.display(), e.error))?;
+    Ok(warning)
 }
 
-fn merge_ordered(
+/// Retry only the atomic publish step if another task takes a name.
+fn publish_numbered(mut temp: NamedTempFile, output: &Path) -> Result<PathBuf, String> {
+    let stem = output.file_stem().ok_or("无法取得输出文件名")?;
+    let mut path = output.to_owned();
+    for number in 1..=100_000 {
+        if number > 1 {
+            let mut name = stem.to_owned();
+            name.push(format!(" ({number})"));
+            if let Some(extension) = output.extension() {
+                name.push(".");
+                name.push(extension);
+            }
+            path.set_file_name(name);
+        }
+        match temp.persist_noclobber(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.error.kind() == ErrorKind::AlreadyExists => temp = e.file,
+            Err(e) => return Err(format!("无法保存 {}：{}", path.display(), e.error)),
+        }
+    }
+    Err("目录中同名文件过多。".into())
+}
+
+fn stage_merge(
     inputs: &[MergeInput],
     output: &Path,
     collate: bool,
     reverse: &[bool],
-    exclusive: bool,
-) -> Result<Option<String>, String> {
+) -> Result<(NamedTempFile, Option<String>), String> {
     if inputs.is_empty() {
         return Err("请先添加要合并的 PDF 文件".into());
     }
@@ -293,13 +354,7 @@ fn merge_ordered(
         _ if detail.is_empty() => return Err(format!("qpdf 合并失败（{}）", result.status)),
         _ => return Err(format!("qpdf 合并失败（{}）：{detail}", result.status)),
     };
-    if exclusive {
-        temp.persist_noclobber(output)
-    } else {
-        temp.persist(output)
-    }
-    .map_err(|e| format!("无法保存 {}：{}", output.display(), e.error))?;
-    Ok(warning)
+    Ok((temp, warning))
 }
 
 // qpdf's Windows CLI converts wide arguments to UTF-8 internally. NTFS names can

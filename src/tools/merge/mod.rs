@@ -216,15 +216,17 @@ fn pdf_dialog() -> FileDialog {
 
 fn clear_result(state: &MergeState<'_>) {
     state.set_saved(false);
+    state.set_saved_path(SharedString::default());
     state.set_warning(SharedString::default());
     state.set_error(SharedString::default());
 }
 
-fn finish(window: AppWindow, result: Result<Option<String>, String>) {
+fn finish(window: AppWindow, result: Result<(PathBuf, Option<String>), String>) {
     let state = window.global::<MergeState>();
     state.set_running(false);
     match result {
-        Ok(warning) => {
+        Ok((path, warning)) => {
+            state.set_saved_path(path.to_string_lossy().as_ref().into());
             state.set_saved(true);
             if let Some(message) = warning {
                 state.set_warning(message.into());

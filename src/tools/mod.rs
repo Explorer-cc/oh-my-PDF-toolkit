@@ -120,8 +120,7 @@ fn normalize(query: &str) -> String {
 }
 
 pub(crate) fn install(window: &AppWindow) {
-    let version = env!("CARGO_PKG_VERSION");
-    window.set_app_version(version.strip_suffix(".0").unwrap_or(version).into());
+    window.set_app_version(env!("CARGO_PKG_VERSION").into());
     let glyphs = window.global::<Glyphs>();
     let mut groups = Vec::new();
     let mut index = Vec::new();

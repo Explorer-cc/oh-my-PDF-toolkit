@@ -15,13 +15,14 @@ use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer, Weak};
 
 use crate::{
     AppWindow, ImposeState, jobs,
-    pdf::{self, render::Document},
+    pdf::{self, SourceStamp, render::Document},
 };
 use layout::{Book, Resolution, Settings};
 
 struct Draft {
     window: Weak<AppWindow>,
     source: RefCell<Option<PathBuf>>,
+    preview_stamp: Arc<Mutex<Option<SourceStamp>>>,
     // Linux serves the copied image while at least one clipboard handle is alive.
     clipboard: Arc<Mutex<Option<Clipboard>>>,
 }
@@ -41,6 +42,7 @@ enum Completed {
         pixels: SharedPixelBuffer<Rgb8Pixel>,
         index: usize,
         count: usize,
+        stamp: SourceStamp,
     },
     Notice(String),
 }
@@ -129,6 +131,11 @@ impl Draft {
         let Some(path) = self.source.borrow().clone() else {
             return;
         };
+        let preview = matches!(action, Action::Preview { .. });
+        let expected = *self.preview_stamp.lock().unwrap();
+        if !preview && (expected.is_none() || state.get_sheet_count() == 0) {
+            return;
+        }
         let settings = Settings {
             gap_mm: state.get_gap() as f64,
             cols: state.get_cols() as usize,
@@ -147,11 +154,18 @@ impl Draft {
             .into(),
         );
         state.set_running(true);
-        let work = move || {
+        let run = move |path: &std::path::Path| {
+            let stamp = if preview {
+                SourceStamp::read(path)?
+            } else {
+                let stamp = expected.ok_or("请先生成拼版预览。")?;
+                stamp.check(path)?;
+                stamp
+            };
             if let Action::Save(output) = &action {
-                pdf::protect_output(output, [path.as_path()])?;
+                pdf::protect_output(output, [path])?;
             }
-            let doc = Document::open(&path)?;
+            let doc = Document::open(path)?;
             let book = Book::new(&doc, settings)?;
             match action {
                 Action::Preview {
@@ -164,6 +178,7 @@ impl Draft {
                         height: f64::from(height) * 2.0,
                     };
                     let (rgb, _, _) = book.render(&doc, index, resolution)?;
+                    stamp.check(path)?;
                     let pixels = SharedPixelBuffer::clone_from_slice(
                         rgb.as_raw(),
                         rgb.width(),
@@ -173,10 +188,12 @@ impl Draft {
                         pixels,
                         index,
                         count: book.count(),
+                        stamp,
                     })
                 }
                 Action::Copy(index) => {
                     let data = copy_image(&book, &doc, index)?;
+                    stamp.check(path)?;
                     let (w, h) = (data.width, data.height);
                     let mut handle = clipboard.lock().map_err(|_| "剪贴板不可用。")?;
                     let cb = match handle.as_mut() {
@@ -192,7 +209,7 @@ impl Draft {
                     )))
                 }
                 Action::Save(output) => {
-                    book.save(&doc, &path, &output)?;
+                    book.save(&doc, path, stamp, &output)?;
                     Ok(Completed::Notice(format!(
                         "已保存 {} 张拼版：{}",
                         book.count(),
@@ -201,7 +218,23 @@ impl Draft {
                 }
             }
         };
-        if let Err(err) = jobs::run(win.as_weak(), work, finish) {
+        let work = move || {
+            let result = run(&path);
+            let stale =
+                result.is_err() && (preview || expected.is_none_or(|s| s.check(&path).is_err()));
+            (result, stale)
+        };
+        let stamp = self.preview_stamp.clone();
+        if let Err(err) = jobs::run(win.as_weak(), work, move |win, (result, stale)| {
+            if stale {
+                *stamp.lock().unwrap() = None;
+                invalidate(&win.global::<ImposeState>());
+            }
+            if let Ok(Completed::Preview { stamp: current, .. }) = &result {
+                *stamp.lock().unwrap() = Some(*current);
+            }
+            finish(win, result);
+        }) {
             state.set_running(false);
             state.set_message(Default::default());
             state.set_error(format!("无法启动拼版任务：{err}").into());
@@ -218,6 +251,7 @@ fn finish(win: AppWindow, result: Result<Completed, String>) {
             pixels,
             index,
             count,
+            ..
         }) => {
             state.set_bitmap(Image::from_rgb8(pixels));
             state.set_current(index as i32);
@@ -232,6 +266,7 @@ pub(crate) fn bind(window: &AppWindow) {
     let draft = Rc::new(Draft {
         window: window.as_weak(),
         source: RefCell::default(),
+        preview_stamp: Arc::default(),
         clipboard: Arc::default(),
     });
     let state = window.global::<ImposeState>();

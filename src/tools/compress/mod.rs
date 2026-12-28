@@ -3,6 +3,7 @@ use crate::{
     AppWindow, CompressState,
     pdf::{
         page_ops,
+        render::Document,
         structure::{
             self,
             compression::{self, Mode, Options},
@@ -27,6 +28,12 @@ fn status(win: &AppWindow, busy: bool, msg: String) {
     s.set_message(msg.into());
 }
 fn options(s: &CompressState<'_>) -> Result<Options, String> {
+    if s.get_mode() == 2 && s.get_dpi_limit() >= 0 && s.get_dpi() > s.get_dpi_limit() {
+        return Err(format!(
+            "图片化最高支持 {} DPI，请降低分辨率。",
+            s.get_dpi_limit()
+        ));
+    }
     let value = s.get_target();
     let limit = if value.trim().is_empty() {
         None
@@ -50,6 +57,37 @@ fn options(s: &CompressState<'_>) -> Result<Options, String> {
         bytes: limit,
     })
 }
+
+fn check_limit(win: &AppWindow, draft: &Arc<Mutex<Draft>>) {
+    let s = win.global::<CompressState>();
+    if s.get_mode() != 2 || s.get_dpi_limit() >= 0 || s.get_busy() {
+        return;
+    }
+    let files = draft.lock().unwrap().files.clone();
+    if files.is_empty() {
+        return;
+    }
+    execute(
+        win,
+        status,
+        move || {
+            // Unreadable or oversized inputs still receive their individual
+            // failure reports without blocking a batch of usable documents.
+            let mut limit = 1200;
+            for path in &files {
+                let result = Document::open(path).and_then(|doc| doc.large_dpi_limit());
+                match result {
+                    Ok(n) if n >= 36 || files.len() == 1 => limit = limit.min(n),
+                    Err(e) if files.len() == 1 => return Err(e),
+                    _ => {}
+                }
+            }
+            Ok(limit)
+        },
+        |win, limit| win.global::<CompressState>().set_dpi_limit(limit as i32),
+    );
+}
+
 fn reset(s: &CompressState<'_>, draft: &Arc<Mutex<Draft>>) {
     draft.lock().unwrap().preview = None;
     s.set_pages(0);
@@ -100,6 +138,8 @@ pub(crate) fn bind(win: &AppWindow) {
         reset(&s, &d);
         s.set_source(format!("已选 {} 份 · {}", files.len(), files[0].display()).into());
         d.lock().unwrap().files = files;
+        s.set_dpi_limit(-1);
+        check_limit(&win, &d);
     });
     let weak = win.as_weak();
     let d = draft.clone();
@@ -113,6 +153,7 @@ pub(crate) fn bind(win: &AppWindow) {
     s.on_reset(move || {
         if let Some(win) = weak.upgrade() {
             reset(&win.global::<CompressState>(), &d);
+            check_limit(&win, &d);
         }
     });
     let weak = win.as_weak();

@@ -26,14 +26,19 @@ export global ImagesPdfState {
     in-out property <string> bottom: "0";
     in-out property <string> left: "0";
     in-out property <bool> ready;
+    pure callback paper-limit(int, string, string) -> int;
+    out property <int> dpi-limit: paper-limit(paper, mm-width, mm-height);
     callback act(string,int,int);
 }
 
 export component ImagesPdfWorkspace inherits PageEditor {
+    private property <bool> too-large: ImagesPdfState.dpi > ImagesPdfState.dpi-limit;
+    can-save: root.total > 0 && !root.too-large;
     help: "添加 PNG、JPEG，每张一页。拖动排序，勾选后移动或旋转，边距按毫米填写。";
     source : ImagesPdfState.source;
-    message : ImagesPdfState.message;
-    failed : ImagesPdfState.failed;
+    message : ImagesPdfState.dpi-limit == 0 ? "请填写有效的自定义纸张宽高。" :
+        root.too-large ? "当前纸张最高支持 \{ImagesPdfState.dpi-limit} DPI，请降低分辨率。" : ImagesPdfState.message;
+    failed : root.too-large || ImagesPdfState.failed;
     busy : ImagesPdfState.busy;
     tiles : ImagesPdfState.tiles;
     total : ImagesPdfState.total;
@@ -52,9 +57,9 @@ export component ImagesPdfWorkspace inherits PageEditor {
         Button { text: "逆序"; enabled: !root.busy && root.total > 1; clicked => { root.act("reverse",0,0); } }
         Button { text: "旋转选中 90°"; enabled: !root.busy && root.marked > 0; clicked => { root.act("rotate",0,0); } }
         Button { text: "移除选中"; enabled: !root.busy && root.marked > 0; clicked => { root.act("remove",0,0); } }
-        Text { text: "DPI"; vertical-alignment: center; color: #215951; }
+        Text { text: ImagesPdfState.paper == 0 || ImagesPdfState.dpi-limit == 0 ? "DPI" : "DPI ≤ \{ImagesPdfState.dpi-limit}"; vertical-alignment: center; color: root.too-large ? #963e2c : #215951; }
         SpinBox { value <=> ImagesPdfState.dpi; minimum: 1; maximum: 1200; enabled: !root.busy; edited(_) => { ImagesPdfState.ready = false; } }
-        Button { text: "更新预览"; enabled: !root.busy && root.total > 0; clicked => { root.act("refresh",0,0); } }
+        Button { text: "更新预览"; enabled: !root.busy && root.total > 0 && !root.too-large; clicked => { root.act("refresh",0,0); } }
     }
     HorizontalLayout {
         height: 34px; spacing: 5px;

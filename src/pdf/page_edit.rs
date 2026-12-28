@@ -1,6 +1,6 @@
 //! Ordered page references, structural edits, and native image-to-page conversion.
 use super::{
-    MergeInput, merge_ordered, page_ops, protect_output, raster_pdf::write_pages, render::Document,
+    MergeInput, page_ops, protect_output, raster_pdf::write_pages, render::Document, stage_merge,
     structure::Pdf,
 };
 use image::{RgbImage, imageops};
@@ -19,7 +19,7 @@ pub(crate) fn mix(
     output: &Path,
     reverse: &[bool],
     collate: bool,
-) -> Result<Option<String>> {
+) -> Result<(PathBuf, Option<String>)> {
     protect_output(output, inputs.iter().map(|p| p.path.as_path()))?;
     let mut prepared = inputs.to_vec();
     let layout = images::Layout {
@@ -28,7 +28,8 @@ pub(crate) fn mix(
         ..Default::default()
     };
     let _work = prepare_images(&mut prepared, &layout)?;
-    merge_ordered(&prepared, output, collate, reverse, false)
+    let (temp, warning) = stage_merge(&prepared, output, collate, reverse)?;
+    Ok((super::publish_numbered(temp, output)?, warning))
 }
 
 // qpdf expects file names. Hold the staging directory through completion of
@@ -204,7 +205,10 @@ pub(crate) fn reorder(entries: &[Page], output: &Path) -> Result<Option<String>>
         row.pages.push_str(&(item.index + 1).to_string());
     }
     let _work = prepare_images(&mut inputs, &Default::default())?;
-    merge_ordered(&inputs, output, false, &[], true)
+    let (temp, warning) = stage_merge(&inputs, output, false, &[])?;
+    temp.persist_noclobber(output)
+        .map_err(|e| format!("无法保存 {}：{}", output.display(), e.error))?;
+    Ok(warning)
 }
 
 fn inherited<'a>(doc: &'a Pdf, mut page: &'a Value, key: &str) -> Result<Value> {

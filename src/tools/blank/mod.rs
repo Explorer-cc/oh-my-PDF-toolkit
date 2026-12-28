@@ -59,6 +59,11 @@ fn summary(state: &BlankState<'_>, plan: &Plan) {
     );
     if plan.kept == 0 {
         message.push_str("请取消部分勾选，不生成空文件。")
+    } else if plan.protected_selections > 0 {
+        message.push_str(&format!(
+            "文字保护已排除此前勾选的 {} 页。",
+            plan.protected_selections
+        ));
     } else if !plan.choices_empty() {
         message.push_str("已保留手动选择。")
     }

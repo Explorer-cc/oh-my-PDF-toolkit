@@ -7,6 +7,8 @@ export global BookmarksState {
     in property <string> source;
     in property <int> pages;
     in property <int> selected: -1;
+    in property <bool> has-marked;
+    in property <string> delete-prompt;
     in property <[BookmarkRow]> rows;
     in property <image> bitmap;
     in property <bool> busy;
@@ -126,7 +128,7 @@ export component BookmarksWorkspace inherits Rectangle {
                         height:32px; spacing:6px;
                         ToolAction {kind:"add";label:"新增";}
                         ToolAction {kind:"edit";label:"应用修改";enabled:root.chosen;}
-                        ToolAction {kind:"delete";label:"删除分支";enabled:root.chosen;}
+                        ToolAction {kind:"delete";label:"删除分支";enabled:root.chosen || (root.editable && BookmarksState.has-marked);}
                     }
                 }
             }
@@ -146,7 +148,7 @@ export component BookmarksWorkspace inherits Rectangle {
         }
         if BookmarksState.confirm>0: HorizontalLayout {
             height:34px; spacing:6px;
-            Text { text: BookmarksState.confirm==1 ? "删除勾选分支及其子项？未勾选时删除当前分支。" : BookmarksState.confirm==2 ? "清空当前书签树？" : "清空所选 PDF 的书签并另存副本？"; color:#963e2c; vertical-alignment:center; horizontal-stretch:1; }
+            Text { text: BookmarksState.confirm==1 ? BookmarksState.delete-prompt : BookmarksState.confirm==2 ? "清空当前书签树？" : "清空所选 PDF 的书签并另存副本？"; color:#963e2c; vertical-alignment:center; horizontal-stretch:1; min-width:0px; overflow:elide; }
             ToolAction {kind:"confirm";label:"确认";width:80px; enabled:!BookmarksState.busy;}
             Button {text:"取消";clicked=>{BookmarksState.confirm=0;}}
         }

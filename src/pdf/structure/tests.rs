@@ -150,6 +150,33 @@ fn metadata_create_individual_clear_and_remove_all() {
 }
 
 #[test]
+fn raster_compression_checks_all_page_sizes_before_rendering() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("mixed.pdf");
+    let output = dir.path().join("compressed.pdf");
+    crate::pdf::fixture::pdf(&input, &[(100, 100, ""), (595, 842, "")]);
+    for bytes in [None, Some(1_048_576)] {
+        let error = compression::compress(
+            &input,
+            &output,
+            Options {
+                mode: Mode::Raster,
+                level: 1,
+                dpi: 1200,
+                bytes,
+            },
+        )
+        .unwrap_err();
+        assert!(error.contains("875 DPI"), "{error}");
+        assert!(!output.exists());
+    }
+    // The longest edge can be the limiting factor on very narrow sheets.
+    crate::pdf::fixture::pdf(&input, &[(72, 7200, "")]);
+    let doc = crate::pdf::render::Document::open(&input).unwrap();
+    assert_eq!(doc.large_dpi_limit().unwrap(), 327);
+}
+
+#[test]
 fn compression_keeps_bookmarks_target_failure_and_vector_text() {
     let dir = tempfile::tempdir().unwrap();
     let src = fixture(dir.path());

@@ -51,16 +51,53 @@ impl Draft {
                 ink: slint::Color::from_rgb_u8(e.rgb[0], e.rgb[1], e.rgb[2]),
             })
             .collect::<Vec<_>>();
+        let visible = rows.iter().any(|row| row.idx as usize == selected);
         s.set_rows(ModelRc::new(VecModel::from(rows)));
+        s.set_has_marked(false);
         s.set_total(self.items.len() as i32);
         s.set_can_undo(!self.undo.is_empty());
         s.set_can_redo(!self.redo.is_empty());
-        self.focus(s, selected);
+        self.focus(s, visible.then_some(selected));
+        if !visible && !self.items.is_empty() {
+            s.set_page(0);
+            s.set_bitmap(Default::default());
+            s.set_message("请从列表中选择书签。".into());
+        }
     }
 
-    fn focus(&self, s: &BookmarksState<'_>, index: usize) {
+    // Resolve both the confirmation and the edit against the visible rows.
+    // A marked parent already includes any marked descendants.
+    fn deletion_ranges(
+        &self,
+        s: &BookmarksState<'_>,
+    ) -> Result<Vec<std::ops::Range<usize>>, String> {
+        let rows = s.get_rows();
+        let marked = rows.iter().any(|row| row.marked);
+        let mut ranges = Vec::new();
+        let mut end = 0;
+        for row in rows.iter() {
+            let start = row.idx as usize;
+            let chosen = if marked {
+                row.marked
+            } else {
+                row.idx == s.get_selected()
+            };
+            if chosen && start >= end && start < self.items.len() {
+                end = subtree_end(&self.items, start);
+                ranges.push(start..end);
+            }
+        }
+        if ranges.is_empty() {
+            return Err("请先选择要删除的书签。".into());
+        }
+        Ok(ranges)
+    }
+
+    fn focus(&self, s: &BookmarksState<'_>, index: Option<usize>) {
         s.set_confirm(0);
-        if let Some(e) = self.items.get(index) {
+        if let Some(index) = index
+            && let Some(e) = self.items.get(index)
+        {
             s.set_selected(index as i32);
             s.set_name(e.title.as_str().into());
             s.set_color_text(outlines::color(e.rgb).into());
@@ -85,26 +122,19 @@ impl Draft {
             return Ok(i.min(self.items.len().saturating_sub(1)));
         }
         let mut entries = self.items.clone();
-        if i >= entries.len() && !matches!(action, "add" | "clear") {
+        if i >= entries.len() && !matches!(action, "add" | "clear" | "delete") {
             return Err("请先选择书签。".into());
         }
         let mut index = i;
         match action {
             "clear" => entries.clear(),
             "delete" => {
-                let mut indices = s
-                    .get_rows()
-                    .iter()
-                    .filter(|r| r.marked)
-                    .map(|r| r.idx as usize)
-                    .collect::<Vec<_>>();
-                if indices.is_empty() {
-                    indices.push(i);
+                let ranges = self.deletion_ranges(s)?;
+                let first = ranges[0].start;
+                for range in ranges.into_iter().rev() {
+                    entries.drain(range);
                 }
-                for start in indices.into_iter().rev() {
-                    entries.drain(start..subtree_end(&entries, start));
-                }
-                index = i.min(entries.len().saturating_sub(1));
+                index = first.min(entries.len().saturating_sub(1));
             }
             "edit" | "add" => {
                 let mut entry = if action == "edit" {
@@ -346,7 +376,19 @@ fn action(win: &AppWindow, d: &Shared, command: &str) -> Result<(), String> {
             }
             show(win, d.lock().unwrap().input.clone());
         }
-        "delete" => s.set_confirm(1),
+        "delete" => {
+            let draft = d.lock().unwrap();
+            let ranges = draft.deletion_ranges(&s)?;
+            let count: usize = ranges.iter().map(|r| r.len()).sum();
+            let first = &draft.items[ranges[0].start].title;
+            let title = if ranges.len() == 1 {
+                format!("「{first}」")
+            } else {
+                format!("「{first}」等 {} 个分支", ranges.len())
+            };
+            s.set_delete_prompt(format!("共 {count} 项，删除{title}及其子项？").into());
+            s.set_confirm(1);
+        }
         "clear" => s.set_confirm(2),
         "batch" => {
             let Some(paths) = common::select_pdfs() else {
@@ -409,6 +451,7 @@ pub(crate) fn bind(win: &AppWindow) {
         if let Some(mut row) = rows.row_data(idx as usize) {
             row.marked = marked;
             rows.set_row_data(idx as usize, row);
+            s.set_has_marked(rows.iter().any(|r| r.marked));
             s.set_confirm(0);
         }
     });
@@ -417,7 +460,7 @@ pub(crate) fn bind(win: &AppWindow) {
         let Some(win) = weak.upgrade() else { return };
         let state = draft.lock().unwrap();
         let s = win.global::<BookmarksState>();
-        state.focus(&s, i as usize);
+        state.focus(&s, Some(i as usize));
         show(&win, state.input.clone());
     });
     let weak = win.as_weak();

@@ -13,6 +13,7 @@ export struct MergeRow {
 export global MergeState {
     in property <[MergeRow]> files;
     in property <string> output-path;
+    in property <string> saved-path;
     in property <bool> running;
     in property <bool> saved;
     in property <string> warning;
@@ -185,6 +186,7 @@ export component MergeWorkspace inherits Rectangle {
                     height: 23px; spacing: 10px;
                     Text { text: "02"; color: #26746a; font-size: 13px; font-weight: 700; vertical-alignment: center; }
                     Text { text: "保存位置"; color: #192e31; font-size: 17px; font-weight: 700; vertical-alignment: center; }
+                    Text { text: "重名自动编号，保留已有文件"; color: #546860; font-size: 13px; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
                 }
                 HorizontalLayout {
@@ -194,7 +196,7 @@ export component MergeWorkspace inherits Rectangle {
                         read-only: true; font-size: 13px;
                         placeholder-text: "尚未选择输出文件";
                         accessible-label: "输出文件路径";
-                        text: MergeState.output-path;
+                        text: MergeState.saved ? MergeState.saved-path : MergeState.output-path;
                     }
                     Action {
                         width: 100px; label: "选择位置"; enabled: !MergeState.running;

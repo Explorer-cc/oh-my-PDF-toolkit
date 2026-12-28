@@ -586,11 +586,12 @@ pub(crate) fn to_image(rgb: &RgbImage) -> slint::Image {
 // Each invocation closes over its own draft and state type. An inactive card
 // receives its own thumbnails and result even if a different card is open.
 macro_rules! bind_editor {
-    ($state:ident, $kind:ident, $options:path, $update:path) => {
+    ($state:ident, $kind:ident, $options:path, $update:path $(, $setup:path)?) => {
         pub(crate) fn bind(window: &crate::AppWindow) {
             use super::page_tools::editor::{Action, Editor, Kind, to_image};
             use slint::ComponentHandle;
             use std::sync::{Arc, Mutex};
+            $($setup(&window.global::<crate::$state>());)?
             let history = Arc::new(Mutex::new(Editor::default()));
             let weak = window.as_weak();
             window.global::<crate::$state>().on_act(move |op, i, j| {

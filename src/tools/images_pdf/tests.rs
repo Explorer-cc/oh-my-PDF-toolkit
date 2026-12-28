@@ -4,6 +4,29 @@ use crate::pdf::page_edit::{Page, save_images};
 use crate::pdf::render::Document;
 
 #[test]
+fn preview_checks_full_canvas_even_when_thumbnail_is_small() {
+    use crate::pdf::page_edit::images::{Layout, paper_dpi_limit, render};
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("sample.png");
+    RgbImage::new(90, 60).save(&image).unwrap();
+    for paper in [[210., 297.], [297., 210.], [300., 460.]] {
+        let limit = paper_dpi_limit(paper);
+        let mut layout = Layout {
+            paper: Some(paper),
+            dpi: limit,
+            ..Default::default()
+        };
+        assert!(render(&image, 0, &layout, Some(300)).is_ok());
+        layout.dpi += 1;
+        for thumb in [Some(300), None] {
+            let e = render(&image, 0, &layout, thumb).unwrap_err();
+            assert!(e.contains(&format!("{limit} DPI")), "{e}");
+        }
+    }
+    assert_eq!(paper_dpi_limit([50., 50.]), 1200);
+}
+
+#[test]
 fn moved_jpeg_precedes_png_with_original_proportions_and_white_transparency() {
     let dir = tempfile::tempdir().unwrap();
     let png = dir.path().join("landscape.png");

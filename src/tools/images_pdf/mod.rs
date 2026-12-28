@@ -1,21 +1,42 @@
 use super::page_tools::editor::{Editor, Options, bind_editor, millimeters};
-use crate::ImagesPdfState;
+use crate::{ImagesPdfState, pdf::page_edit::images::paper_dpi_limit};
 
-bind_editor!(ImagesPdfState, Images, options, update);
+bind_editor!(ImagesPdfState, Images, options, update, setup);
+
+fn paper_size(paper: i32, width: &str, height: &str) -> Result<Option<[f64; 2]>, String> {
+    Ok(match paper {
+        1 => Some([210., 297.]),
+        2 => Some([297., 420.]),
+        3 => Some([millimeters(width, 1.)?, millimeters(height, 1.)?]),
+        _ => None,
+    })
+}
+
+fn setup(state: &ImagesPdfState<'_>) {
+    state.on_paper_limit(
+        |paper, width, height| match paper_size(paper, &width, &height) {
+            Ok(Some(size)) => paper_dpi_limit(size) as i32,
+            Ok(None) => 1200,
+            Err(_) => 0,
+        },
+    );
+}
 
 fn options(state: &ImagesPdfState<'_>, op: &str) -> Result<Options, String> {
     if op == "clear" {
         return Ok(Options::default());
     }
-    let mut paper = match state.get_paper() {
-        1 => Some([210., 297.]),
-        2 => Some([297., 420.]),
-        3 => Some([
-            millimeters(&state.get_mm_width(), 1.)?,
-            millimeters(&state.get_mm_height(), 1.)?,
-        ]),
-        _ => None,
-    };
+    let mut paper = paper_size(
+        state.get_paper(),
+        &state.get_mm_width(),
+        &state.get_mm_height(),
+    )?;
+    if matches!(op, "save" | "refresh") && state.get_dpi() > state.get_dpi_limit() {
+        return Err(format!(
+            "当前纸张最高支持 {} DPI，请降低分辨率。",
+            state.get_dpi_limit()
+        ));
+    }
     if let Some(size) = paper.as_mut()
         && (size[0] > size[1]) != (state.get_side() == 1)
     {

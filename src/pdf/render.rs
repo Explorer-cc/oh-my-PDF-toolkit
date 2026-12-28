@@ -6,12 +6,35 @@ use pdfium_render::prelude::*;
 /// Only render jobs touch this binding; selecting a card never loads a library.
 static ENGINE: LazyLock<Result<Pdfium, String>> = LazyLock::new(|| {
     let name = Pdfium::pdfium_platform_library_name();
-    let path = super::application_dir()?.join("renderer").join(name);
+    let path = super::engine_dir("renderer")?.join(name);
     Pdfium::bind_to_library(&path).map(Pdfium::new)
         .map_err(|e| format!("无法加载 PDF 渲染库 {}：{e}", path.display()))
 });
 
 pub(crate) struct Document(PdfDocument<'static>);
+
+// Use the same rounding as the encoder, including at the last valid DPI.
+pub(crate) fn max_dpi(fits: impl Fn(u32) -> bool) -> u32 {
+    let (mut lo, mut hi) = (0, 1201);
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2;
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+fn dimensions((w, h): (f32, f32), dpi: u32) -> (u32, u32) {
+    let px = |pt: f32| (f64::from(pt) * f64::from(dpi) / 72.).round().max(1.) as u32;
+    (px(w), px(h))
+}
+
+fn fits_large((w, h): (u32, u32)) -> bool {
+    w.max(h) <= 32_768 && u64::from(w) * u64::from(h) <= 74_000_000
+}
 
 impl Document {
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
@@ -53,20 +76,28 @@ impl Document {
     }
 
     pub(crate) fn render_at_dpi(&self, index: usize, dpi: u32) -> Result<RgbImage, String> {
-        let (w, h) = self.size(index)?;
         if dpi == 0 { return Err("分辨率须大于零".into()); }
-        let px = |pt: f32| (f64::from(pt) * f64::from(dpi) / 72.).round().max(1.) as u32;
-        self.render(index, px(w), px(h))
+        let (w, h) = dimensions(self.size(index)?, dpi);
+        self.render(index, w, h)
+    }
+
+    pub(crate) fn large_dpi_limit(&self) -> Result<u32, String> {
+        let mut limit = 1200;
+        for i in 0..self.len() {
+            let size = self.size(i)?;
+            if !fits_large(dimensions(size, limit)) {
+                limit = max_dpi(|dpi| fits_large(dimensions(size, dpi)));
+            }
+        }
+        Ok(limit)
     }
 
     /// Allocate at most one output image for transformations that require the
     /// complete page. Limit the transient PDFium bitmap to a single strip.
     pub(crate) fn render_large(&self,index:usize,dpi:u32)->Result<RgbImage,String>{
-        let (w,h)=self.size(index)?;
-        let px=|v:f32| (f64::from(v)*f64::from(dpi)/72.).round().max(1.) as u32;
-        let (w,h)=(px(w),px(h));
+        let (w,h) = dimensions(self.size(index)?, dpi);
         let pixels=u64::from(w)*u64::from(h);
-        if dpi==0 || pixels>74_000_000 || w.max(h)>32_768 {
+        if dpi == 0 || !fits_large((w, h)) {
             return Err(format!("第 {} 页过大，请降低 DPI",index+1))
         }
         if pixels<=8_000_000 && w.max(h)<=16384 {return self.render(index,w,h)}

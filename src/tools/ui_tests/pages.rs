@@ -150,6 +150,20 @@ fn merge(t: &Harness) {
     t.click("交替合并");
     assert!(!s.get_collate() && !s.get_saved());
     t.nth("移除", 1);
+    let previous = fs::read(&out).unwrap();
+    s.invoke_edit_pages(0, "1".into());
+    for n in [2, 3] {
+        t.click("开始合并");
+        let next = t.path(&format!("clicked-merge ({n}).pdf"));
+        assert!(s.get_saved(), "{}", s.get_error());
+        assert_eq!(s.get_saved_path(), next.to_string_lossy().as_ref());
+        assert_eq!(page_count(&next).unwrap(), 1);
+        assert_eq!(fs::read(&out).unwrap(), previous);
+    }
+    t.file(&p2);
+    t.click("选择位置");
+    t.click("开始合并");
+    assert!(!s.get_saved() && s.get_error().contains("输入文件"));
     t.nth("移除", 0);
     assert!(t.has("添加文件"));
 }
@@ -194,6 +208,18 @@ fn images(t: &Harness) {
     assert_eq!(s.get_total(), 8);
     t.spins(1);
     assert_eq!(s.get_dpi(), 96);
+    s.set_paper(1);
+    s.set_dpi(1200);
+    assert_eq!(s.get_dpi_limit(), 813);
+    assert!(!t.enabled("另存 PDF") && !t.enabled("更新预览"));
+    s.invoke_act("refresh".into(), 0, 0);
+    assert!(s.get_failed() && s.get_message().contains("813 DPI"));
+    s.set_dpi(813);
+    t.click("更新预览");
+    assert!(!s.get_failed() && t.enabled("另存 PDF"));
+    s.set_paper(2);
+    assert_eq!(s.get_dpi_limit(), 575);
+    assert!(!t.enabled("另存 PDF"));
     s.set_dpi(48);
     for paper in [1, 2, 3] {
         s.set_paper(paper);

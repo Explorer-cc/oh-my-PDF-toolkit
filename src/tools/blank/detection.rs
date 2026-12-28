@@ -1,35 +1,9 @@
-use std::{fmt::Write as _, fs, io, path::Path, time::SystemTime};
+use std::{fmt::Write as _, path::Path};
 
 use image::RgbImage;
 use tempfile::NamedTempFile;
 
-use crate::pdf::{self, MergeInput, render::Document};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct SourceStamp {
-    len: u64,
-    modified: SystemTime,
-    created: Option<SystemTime>,
-}
-
-impl SourceStamp {
-    fn read(input: &Path) -> io::Result<Self> {
-        let metadata = fs::metadata(input)?;
-        Ok(Self {
-            len: metadata.len(),
-            modified: metadata.modified()?,
-            created: metadata.created().ok(),
-        })
-    }
-
-    fn check(&self, input: &Path) -> Result<(), String> {
-        match Self::read(input) {
-            Ok(current) if current == *self => Ok(()),
-            Ok(_) => Err("源文件已更改，请重新预览。".into()),
-            Err(e) => Err(format!("无法读取源文件，请重新预览：{e}")),
-        }
-    }
-}
+use crate::pdf::{self, MergeInput, SourceStamp, render::Document};
 
 #[derive(Clone, Default)]
 pub(super) struct Choices {
@@ -44,6 +18,7 @@ pub(super) struct Plan {
     pub(super) removed: Vec<usize>,
     pub(super) kept: usize,
     pub(super) total: usize,
+    pub(super) protected_selections: usize,
     selection: MergeInput,
     stamp: SourceStamp,
 }
@@ -121,7 +96,7 @@ pub(super) fn scan_with(
     options: Options,
     mut choices: Choices,
 ) -> Result<Plan, String> {
-    let stamp = SourceStamp::read(input).map_err(|e| format!("无法读取源文件信息：{e}"))?;
+    let stamp = SourceStamp::read(input)?;
     if choices.stamp != Some(stamp) {
         choices.manual.clear();
     }
@@ -129,6 +104,7 @@ pub(super) fn scan_with(
     let document = Document::open(input)?;
     let total = document.len();
     let mut candidates = Vec::new();
+    let mut protected_selections = 0;
     for index in 0..total {
         let n = index + 1;
         let protected = options.text
@@ -139,17 +115,22 @@ pub(super) fn scan_with(
                 .all()
                 .trim()
                 .is_empty();
-        let blank = !protected
-            && (options.white == 0 || {
-                let image = document
-                    .render_at_dpi(index, 144)
-                    .map_err(|e| format!("无法检测第 {n} 页：{e}"))?;
-                if options.denoise {
-                    classify(&pdf::scans::mean(&image), options)
-                } else {
-                    classify(&image, options)
-                }
-            });
+        if protected {
+            // Keep the decision for when protection is turned off, but never
+            // allow a previous selection or a new bulk action to remove this page.
+            protected_selections += usize::from(choices.manual.get(&n) == Some(&true));
+            continue;
+        }
+        let blank = options.white == 0 || {
+            let image = document
+                .render_at_dpi(index, 144)
+                .map_err(|e| format!("无法检测第 {n} 页：{e}"))?;
+            if options.denoise {
+                classify(&pdf::scans::mean(&image), options)
+            } else {
+                classify(&image, options)
+            }
+        };
         if blank || choices.manual.contains_key(&n) {
             candidates.push(n);
         }
@@ -159,6 +140,7 @@ pub(super) fn scan_with(
         candidates,
         removed: Vec::new(),
         total,
+        protected_selections,
         kept: total,
         stamp,
         choices,

@@ -63,6 +63,38 @@ fn impose(t: &Harness) {
     t.click("保存 PDF");
     assert!(s.get_error().is_empty(), "{}", s.get_error());
     assert_eq!(page_count(&output).unwrap(), 2);
+
+    let changing = t.path("拼版源文件.pdf");
+    fs::copy(&t.pdf, &changing).unwrap();
+    s.set_pages("".into());
+    s.set_cols(1);
+    s.set_paper(0);
+    t.file(&changing);
+    t.click("选择 PDF");
+    assert_eq!(s.get_sheet_count(), 3);
+    crate::pdf::fixture::pdf(&changing, &[(100, 100, "")]);
+    let stale = t.path("过期拼版.pdf");
+    t.file(&stale);
+    t.click("保存 PDF");
+    assert!(!stale.exists());
+    assert!(s.get_error().contains("重新预览"));
+    assert_eq!(s.get_sheet_count(), 0);
+    assert_eq!(s.get_bitmap().size().width, 0);
+    assert!(!t.enabled("复制整图"));
+    t.click("更新预览");
+    assert_eq!(s.get_sheet_count(), 1);
+    // The page count is unchanged, but the visible content has changed.
+    crate::pdf::fixture::pdf(&changing, &[(100, 100, "0 0 100 100 re f")]);
+    t.click("复制整图");
+    assert!(s.get_error().contains("重新预览"));
+    assert_eq!(s.get_sheet_count(), 0);
+    assert!(!t.enabled("保存 PDF"));
+    t.click("更新预览");
+    t.click("复制整图");
+    assert!(s.get_message().contains("已复制"));
+    t.file(&stale);
+    t.click("保存 PDF");
+    assert_eq!(page_count(&stale).unwrap(), 1);
 }
 
 fn bookmarks(t: &Harness, marked: &Path) {
@@ -135,10 +167,27 @@ fn bookmarks(t: &Harness, marked: &Path) {
     assert_eq!(original[0].rgb, [0xab, 0x12, 0x34]);
     assert_eq!(original[1].level, 2);
     assert_eq!(original[2].page, 3);
+    t.click("定位书签 第一章");
+    s.set_query("第二章".into());
+    s.invoke_action("filter".into());
+    assert_eq!(s.get_rows().row_count(), 1);
+    assert_eq!(s.get_selected(), -1);
+    assert!(s.get_name().is_empty() && !t.enabled("删除分支"));
+    s.invoke_action("delete".into());
+    assert_eq!(s.get_confirm(), 0);
+    t.click("选择删除 第二章");
+    t.click("删除分支");
+    assert!(s.get_delete_prompt().contains("第二章"));
+    t.click("确认");
+    assert_eq!(s.get_total(), 2);
+    assert_eq!(s.get_rows().row_data(0).unwrap().label, "第一章");
+    t.click("撤销");
+    assert_eq!(s.get_total(), 3);
     t.click("选择删除 第一章");
     assert!(s.get_rows().row_data(0).unwrap().marked);
     t.click("删除分支");
     assert_eq!(s.get_confirm(), 1);
+    assert!(s.get_delete_prompt().contains("第一章") && s.get_delete_prompt().contains("共 2 项"));
     t.click("取消");
     assert_eq!(s.get_confirm(), 0);
     assert_eq!(s.get_total(), 3);
@@ -367,6 +416,23 @@ fn compress(t: &Harness, marked: &Path) {
     t.click("压缩并另存");
     assert!(s.get_message().contains("成功 2 份"), "{}", s.get_message());
     assert_eq!(page_count(&dir.join("带书签_压缩.pdf")).unwrap(), 3);
+
+    let large = t.path("不同尺寸.pdf");
+    crate::pdf::fixture::pdf(&large, &[(100, 100, ""), (595, 842, "")]);
+    t.file(&large);
+    t.click("选择 PDF（可多选）");
+    assert_eq!(s.get_dpi_limit(), -1);
+    s.set_mode(2);
+    s.invoke_reset();
+    t.wait();
+    assert_eq!(s.get_dpi_limit(), 875);
+    s.set_dpi(1200);
+    assert!(!t.enabled("压缩预览") && !t.enabled("压缩并另存"));
+    s.set_dpi(875);
+    assert!(t.enabled("压缩预览") && t.enabled("压缩并另存"));
+    s.set_dpi(1200);
+    s.set_mode(1);
+    assert!(t.enabled("压缩预览") && t.enabled("压缩并另存"));
 }
 
 fn width(t: &Harness) {

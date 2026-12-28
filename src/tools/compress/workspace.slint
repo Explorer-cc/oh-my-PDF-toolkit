@@ -13,6 +13,7 @@ export global CompressState {
     in-out property<int> mode:1;
     in-out property<int> level:1;
     in-out property<int> dpi:150;
+    in property<int> dpi-limit: -1;
     in-out property<string> target;
     in property<string> summary;
     callback choose();
@@ -32,7 +33,9 @@ component Picture inherits Section {
 }
 export component CompressWorkspace inherits Rectangle {
     in property<string> title;
-    private property<bool> ready: !CompressState.busy && CompressState.source!="";
+    private property<bool> known-limit: CompressState.mode == 2 && CompressState.dpi-limit >= 0;
+    private property<bool> too-large: root.known-limit && CompressState.dpi > CompressState.dpi-limit;
+    private property<bool> ready: !CompressState.busy && CompressState.source!="" && !root.too-large;
     WorkspaceLayout {
         padding-bottom:16px; spacing:8px;
         HorizontalLayout {
@@ -54,10 +57,12 @@ export component CompressWorkspace inherits Rectangle {
                     Text {text:"DPI";vertical-alignment:center;color:#264740;}
                     SpinBox {width:106px;minimum:36;maximum:1200;value <=> CompressState.dpi;enabled:!CompressState.busy && CompressState.mode==2;edited(_)=>{CompressState.reset();}}
                 }
-                Text { text: CompressState.mode==0 ? "仅重组对象与压缩数据流，文件大小可能不变。" :
+                Text { text: root.too-large ? (CompressState.dpi-limit < 36 ? "页面过大，最低 36 DPI 仍超出图片化限制。请改用其他模式。" :
+                    "所选页面最高支持 \{CompressState.dpi-limit} DPI，请降低分辨率。") :
+                    CompressState.mode==0 ? "仅重组对象与压缩数据流，文件大小可能不变。" :
                     CompressState.mode==1 ? "保留文字和矢量内容，只重编码能够缩小的图片。目标体积按每份文件计算。" :
-                    "整页转为图片，文字无法搜索，表单与批注不可编辑。目标体积较小时会降低分辨率。";
-                    font-size:13px;color:#52655f;wrap:word-wrap; }
+                    (root.known-limit ? "最高 \{CompressState.dpi-limit} DPI。" : "") + "图片化后文字无法搜索，表单与批注不可编辑。目标较小时会降低分辨率。";
+                    font-size:13px;color:root.too-large ? #963e2c : #52655f;wrap:word-wrap; }
                 Text {text: "所有模式保留书签。改写文档会使数字签名失效。多选时预览第一份。";font-size:13px;color:#52655f;}
             }
         }
